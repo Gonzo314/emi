@@ -1,0 +1,24 @@
+#!/bin/sh
+# Only edit a temporary copy. These fixtures are data and are never compiled.
+set -eu
+cd "$(dirname "$0")"
+/bin/sh check-privacy.sh
+d=$(mktemp -d "$PWD/build-privacy-XXXXXXXX")
+trap 'rm -f "$d/Sources/Fixture.swift" "$d/Info.plist" "$d/check-privacy.sh"; rmdir "$d/Sources" "$d"' EXIT
+cp Info.plist check-privacy.sh "$d"
+mkdir "$d/Sources"
+expect_rejection() {
+    if /bin/sh "$d/check-privacy.sh" > /dev/null 2>&1; then
+        echo "Review missed a fixture." >&2
+        exit 1
+    fi
+}
+for line in 'import Network' 'URLSession.shared' 'NSAppleScript' 'NSPasteboard.general' 'UserDefaults.standard' 'socket(' 'NSWorkspace.shared.open(' 'AudioHardwareCreateProcessTap' 'TCC.db' 'SecItemCopyMatching' 'O_WRONLY' 'import Security' 'import CoreAudio' 'app.forceTerminate()' 'app.terminate()' 'kill(' 'O_CREAT'; do
+    printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
+    expect_rejection
+done
+printf 'import Foundation\n' > "$d/Sources/Fixture.swift"
+/bin/sh "$d/check-privacy.sh"
+/usr/bin/plutil -insert NSMicrophoneUsageDescription -string Fixture "$d/Info.plist"
+expect_rejection
+echo "18 negative privacy fixtures rejected."

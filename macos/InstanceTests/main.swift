@@ -1,0 +1,85 @@
+import Foundation
+import Darwin
+
+// Only use a temporary directory and copies of this CLI test. No EMI app,
+// live process enumeration, Launch Services, or termination request.
+let fm = FileManager.default
+let args = CommandLine.arguments
+if args.count == 3 && args[1] == "--compete" {
+    let contender = InstanceLock(directory:URL(fileURLWithPath:args[2]))
+    switch contender.acquire() {
+    case .held: exit(0)
+    case .busy: exit(10)
+    case .unavailable: exit(11)
+    }
+}
+let root = URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent("trial-\(UUID().uuidString)")
+try fm.createDirectory(at:root,withIntermediateDirectories:false)
+defer { try? fm.removeItem(at:root) }
+var checks = 0
+func check(_ value: Bool,_ message: String) {
+    guard value else { fatalError(message) }
+    checks += 1
+}
+func competitor() throws -> Int32 {
+    let test = Process()
+    test.executableURL = URL(fileURLWithPath:args[0])
+    test.arguments = ["--compete",root.path]
+    try test.run()
+    test.waitUntilExit()
+    return test.terminationStatus
+}
+var owner: InstanceLock? = InstanceLock(directory:root)
+check(owner?.acquire() == .held,"first claim")
+check(owner?.acquire() == .held,"idempotence")
+let waiting = InstanceLock(directory:root)
+check(waiting.acquire() == .busy,"second claim")
+for _ in 0..<4 { check(try competitor() == 10,"other process cannot join") }
+owner = nil
+check(try competitor() == 0,"owner release")
+check(waiting.acquire() == .held,"recovery after process exit")
+let path = root.appendingPathComponent(".local.emi.instance.lock")
+let data = try Data(contentsOf:path)
+check(data.isEmpty,"no metadata on disk")
+let other = root.appendingPathComponent("test")
+try fm.createDirectory(at:other,withIntermediateDirectories:false)
+let alias = other.appendingPathComponent(path.lastPathComponent)
+try fm.createSymbolicLink(at:alias,withDestinationURL:path)
+check(InstanceLock(directory:other).acquire() == .unavailable,"linked target refused")
+try fm.removeItem(at:alias)
+try Data("example".utf8).write(to:alias)
+check(InstanceLock(directory:other).acquire() == .unavailable,"nonempty file refused")
+let after = try Data(contentsOf:alias)
+check(after == Data("example".utf8),"unrelated data unmodified")
+
+for item in LegacyEMI.known {
+    check(LegacyEMI.canReplace(item,expected:item.id,build:9),"archived version")
+    check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build),"never quit same build")
+    check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build-1),"never downgrade")
+    check(!LegacyEMI.canReplace(item,expected:"org.example",build:9),"wrong ID")
+    let wrong = LegacyEMI.Identity(item.id,item.build,String(repeating:"0",count:40))
+    check(!LegacyEMI.canReplace(wrong,expected:item.id,build:9),"different signature")
+}
+check(!LegacyEMI.canReplace(nil,expected:"local.emi.development",build:9),"failure is not a match")
+check(!LegacyEMI.sameUser(getpid()),"never target self")
+check(!LegacyEMI.sameUser(-1),"invalid PID")
+func step(_ lock: InstanceLock.Result,_ prior: Bool = false,_ owner: Bool = false,
+          timeout: Bool = false, waiting: Bool = false) -> Handoff.Step {
+    Handoff.step(lock,prior:prior,replacingOwner:owner,timeout:timeout,waitingForExit:waiting)
+}
+check(step(.held) == .start,"clean launch")
+check(step(.unavailable) == .warn,"failed guard")
+check(step(.held,true) == .checkOlder,"check signatures before replacing")
+check(step(.busy) == .wait && step(.busy,timeout:true) == .leave,"duplicate must exit")
+check(step(.busy,true) == .wait,"non-owner must not issue quit")
+check(step(.busy,true,true) == .checkOlder,"upgrade a cooperating owner")
+check(step(.held,waiting:true) == .wait,"wait for actual exit")
+check(step(.held,true,timeout:true,waiting:true) == .warn,"refusal cannot create a second item")
+check(step(.busy,true,true,timeout:true) == .warn,"no forced exit")
+for state in [InstanceLock.Result.held,.busy,.unavailable] {
+    for prior in [true,false] { for owner in [true,false] { for timeout in [true,false] { for waiting in [true,false] {
+        let start = step(state,prior,owner,timeout:timeout,waiting:waiting) == .start
+        check(!start || (state == .held && !prior && !waiting),"invariant across all states")
+    }}}}
+}
+print("Single session:",checks,"checks passed, including independent process contention.")
