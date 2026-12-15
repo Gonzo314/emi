@@ -1,0 +1,8 @@
+macos/build-*/
+.DS_Store
+*.app/
+*.xcuserstate
+.swiftpm/
+.build/
+DerivedData/
+*.log
