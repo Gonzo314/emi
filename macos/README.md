@@ -1,12 +1,12 @@
-# EMI 2.7 · Local test build
+# EMI 2.8 · Local test build
 
 A menu bar indicator for Apple Silicon Macs on macOS 14 or later. Start the new version manually. No login item, online account or administrator privileges are required. The optional saved state and tool preferences are local to the user.
 
 ## One session
 
-Build 9 uses `local.emi.development.b9` so Finder can open it separately from the previous series. The hidden tools preference stays in the original `local.emi.development` suite. A per-user lock gates both the status item and monitoring. Keep the empty lock file in Application Support in place. A second 2.7 process cannot start monitoring. A verified older local copy receives a normal Quit request. The new session waits for it to leave. Review any unsaved events before upgrading.
+Build 10 uses `local.emi.development.b10` so Finder can open it separately from the previous series. The hidden tools preference stays in the original `local.emi.development` suite. A per-user lock gates both the status item and monitoring. Keep the empty lock file in Application Support in place. A second 2.8 process cannot start monitoring. A verified older local copy receives a normal Quit request. The new session waits for it to leave. Review any unsaved events before upgrading.
 
-Old versions do not take this lock. An older copy opened later can show a second icon briefly. If a copy cannot be identified or refuses to quit, check its version and quit it manually. No automatic force quit. Check saved state access after an upgrade. Separate ad hoc signatures may affect Keychain access.
+Versions before 2.7 do not take this lock. An older copy opened later can show a second icon briefly. If a copy cannot be identified or refuses to quit, check its version and quit it manually. No automatic force quit. Check saved state access after an upgrade. Separate ad hoc signatures may affect Keychain access.
 
 For each later local release, increment the bundle version and give it a distinct build suffix. Verify the exact predecessor against its archived source and artifacts, run `codesign --verify --strict` and inspect `codesign -dv --verbose=4` on that archive. Pin its identifier, build and CDHash in `LegacyEMI.known`. Never trust a bundle name, path or version alone. Keep the lock path and settings suite stable. Run the independent process tests and repeat the manual handoff and refusal checks on an authorised test Mac. These local identifiers are not a public update strategy.
 
@@ -31,6 +31,14 @@ This prototype uses libproc interfaces marked private and subject to change in t
 5. **Quit EMI** ends monitoring and discards the session history. No private data or settings need to be changed for this test.
 
 EMI routes primary and secondary clicks directly through the status bar button. A dismissal from an earlier panel presentation is ignored once the panel reopens. While the panel is open only, AppKit delivers mouse-down signals from other apps. The handler ignores the event object, reads no location or contents and stores nothing. It is removed on dismissal. There is no global keyboard monitor. The panel handles Escape locally.
+
+## Copy the session log
+
+Open **View changes** or **Session details**. With at least one entry, **Copy log** copies the entire retained journal as plain text, including explanations and entries outside the scroll area. Wait for **Copied** and paste with Command-V. **Copy failed** means the write failed. Retry or select the text and use Command-C. Copying leaves the selection, scroll position and unread status unchanged. **Mark reviewed** keeps the entries available for copying.
+
+The newest 24 entries are retained until quit. Dates and times show when EMI noticed each change. The unread count can differ from the number of entries. A group can represent several changes. The copy contains displayed names, which can be personal. Review before sharing. Manually checked links and optional reports are excluded.
+
+The button writes only on request, replacing the clipboard with the current-host-only option. Clipboard managers and other apps may keep copies. The panel tests exercise the real writer against an isolated AppKit item without touching the general clipboard.
 
 ## Understanding a Google Updater event
 

@@ -127,7 +127,9 @@ do {
     check(session.log.count == 24 && session.unread == 31, "bounded history, independent unread count")
     check(session.log.first?.line.hasSuffix("Global proxy  ·  Change 31") == true, "newest first")
     check(session.log.last?.line.hasSuffix("Change 8") == true, "oldest dropped")
-    check(session.log[0].line.prefix(8).split(separator: ":").count == 3, "clock")
+    let stamp = session.log[0].line.prefix(19)
+    check(stamp.prefix(10).split(separator: "-").count == 3 &&
+          stamp.suffix(8).split(separator: ":").count == 3, "local date and clock")
 }
 
 do {

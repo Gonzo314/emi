@@ -105,3 +105,106 @@ precondition(text.string == explained && session.signal == .normal)
 view.setExpanded(false)
 precondition(text.string.isEmpty)
 print("Updater panel checks passed without opening a window.")
+
+// Exercise the real writer with an isolated AppKit item, even in a build
+// sandbox without a pasteboard server. Do not touch the user's clipboard.
+final class TestDestination: LogDestination {
+    var item = NSPasteboardItem()
+    var prepared = 0
+    var fail = false
+    func prepareForNewContents(with options: NSPasteboard.ContentsOptions) -> Int {
+        precondition(options == .currentHostOnly)
+        item = NSPasteboardItem()
+        prepared += 1
+        return prepared
+    }
+    func setString(_ string: String, forType type: NSPasteboard.PasteboardType) -> Bool {
+        precondition(type == .string && item.types.isEmpty)
+        return !fail && item.setString(string, forType:type)
+    }
+    var value: String? { item.string(forType:.string) }
+}
+func checkJournalCopy() {
+    let panel = EMIView()
+    _ = panel.view
+    let journal = pane(panel.view)!
+    let buttons = panel.view.subviews.compactMap { $0 as? NSButton }
+    let copy = buttons.first { $0.title == "Copy log" }!
+    let mark = buttons.first { $0.title == "Mark reviewed" }!
+    let board = TestDestination()
+    var state = Session()
+    var calls = 0
+    var checks = 0
+    func check(_ ok: Bool, _ why: String) {
+        precondition(ok, why)
+        checks += 1
+    }
+    func click() {
+        check(copy.sendAction(copy.action, to:copy.target), "button target")
+    }
+    func refresh() { panel.display(fixture,now,state,now) }
+    panel.resize = { refresh() }
+    panel.review = { state.markReviewed(); refresh() }
+    panel.writeLog = { value in
+        calls += 1
+        return JournalClipboard.write(value, to:board)
+    }
+    check(JournalClipboard.write("untouched",to:board), "fixture")
+    check(!JournalClipboard.write("",to:board), "empty text refused")
+    refresh()
+    check(copy.isHidden, "no compact action")
+    panel.setExpanded(true)
+    check(copy.isHidden && !journal.string.isEmpty, "no copy of baseline filler")
+    click()
+    check(calls == 0 && board.prepared == 1 && board.value == "untouched", "empty journal untouched")
+    let first = Calendar.current.startOfDay(for:now)
+    for i in 1...27 {
+        state.accept(fixture,[Change(label:areas[0].label,details:"Added  item-\(i).plist")],
+                     first.addingTimeInterval(Double(i-14)))
+    }
+    refresh()
+    check(calls == 0 && !copy.isHidden && !mark.isHidden, "opt-in only")
+    check(!copy.frame.intersects(mark.frame) && copy.frame.maxX < EMIView.width,"adjacent actions")
+    let title = panel.view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "LATEST EVENTS · 24" }!
+    check(title.frame.maxX < copy.frame.minX && title.intrinsicContentSize.width <= title.frame.width, "title fits")
+    check(copy.intrinsicContentSize.width <= copy.frame.width && mark.intrinsicContentSize.width <= mark.frame.width, "actions fit")
+    let retained = state.log
+    let beforeCopy = journal.string
+    let span = NSRange(location:7,length:4)
+    journal.setSelectedRange(span)
+    let position = journal.enclosingScrollView!.contentView.bounds.origin
+    click()
+    let result = board.value!
+    check(calls == 1 && copy.title == "Copied", "one write and feedback")
+    check(result.hasSuffix("\n\n" + beforeCopy) && result.contains("27 alerts to review"), "all explanations and counts")
+    check(result.contains("LATEST EVENTS · 24") && !result.contains("item-3.plist"),"bounded copy")
+    check(retained.count == 24 && retained.allSatisfy { result.components(separatedBy:$0.line).count == 2 }, "each retained row once")
+    check(result.range(of:"item-27.plist")!.lowerBound < result.range(of:"item-4.plist")!.lowerBound, "newest first")
+    check(retained.first!.line.prefix(10) != retained.last!.line.prefix(10), "different local days")
+    check(board.item.types == [.string],"plain text")
+    check(journal.selectedRange() == span && journal.enclosingScrollView!.contentView.bounds.origin == position,"selection and scroll preserved")
+    check(state.unread == 27 && state.signal == .attention && state.log == retained, "copy is not acknowledgement")
+    panel.mark()
+    check(!copy.isHidden && mark.isHidden && copy.title == "Copy log" && calls == 1, "reviewed history remains available")
+    click()
+    check(calls == 2 && board.value!.contains("No pending changes"), "updated summary")
+    panel.showLink()
+    panel.linkSheet!.entry.stringValue = "https://example.test/PRIVATE"
+    click()
+    check(calls == 2 && copy.isHidden && journal.string.isEmpty,"hidden for links")
+    panel.dismissLink()
+    panel.showCheck(.overview)
+    click()
+    check(calls == 2 && copy.isHidden,"hidden for local reports")
+    panel.dismissCheck()
+    panel.setExpanded(true)
+    click()
+    check(calls == 3 && !board.value!.contains("PRIVATE"), "no link data on reopen")
+    board.fail = true
+    click()
+    check(copy.title == "Copy failed" && copy.intrinsicContentSize.width <= copy.frame.width, "no false success")
+    panel.setExpanded(false)
+    check(copy.title == "Copy log" && copy.isHidden && journal.string.isEmpty, "clear panel on close")
+    print("Copy log:",checks,"checks passed with an isolated AppKit item.")
+}
+checkJournalCopy()

@@ -97,10 +97,17 @@ func sample() -> Snapshot {
 }
 
 func displayName(_ name: String) -> String {
-
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
-    let safe = name.unicodeScalars.map { s in
-        allowed.contains(s) ? String(s) : "?"
+    // Keep word breaks in startup file names. Do not allow arbitrary whitespace,
+    // indentation or invisible characters to change the shape of the journal.
+    let words = name.utf8.contains(32) && name.lowercased().hasSuffix(".plist")
+    let scalars = name.unicodeScalars
+    let safe = scalars.indices.map { index -> String in
+        let s = scalars[index]
+        if words, s == " ", index != scalars.startIndex, scalars.index(after:index) != scalars.endIndex,
+           allowed.contains(scalars[scalars.index(before:index)]),
+           allowed.contains(scalars[scalars.index(after:index)]) { return " " }
+        return allowed.contains(s) ? String(s) : "?"
     }.joined()
     return safe.count > 84 ? String(safe.prefix(38)) + "…" + String(safe.suffix(38)) : safe
 }

@@ -53,14 +53,14 @@ let after = try Data(contentsOf:alias)
 check(after == Data("example".utf8),"unrelated data unmodified")
 
 for item in LegacyEMI.known {
-    check(LegacyEMI.canReplace(item,expected:item.id,build:9),"archived version")
+    check(LegacyEMI.canReplace(item,expected:item.id,build:10),"archived version")
     check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build),"never quit same build")
     check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build-1),"never downgrade")
-    check(!LegacyEMI.canReplace(item,expected:"org.example",build:9),"wrong ID")
+    check(!LegacyEMI.canReplace(item,expected:"org.example",build:10),"wrong ID")
     let wrong = LegacyEMI.Identity(item.id,item.build,String(repeating:"0",count:40))
-    check(!LegacyEMI.canReplace(wrong,expected:item.id,build:9),"different signature")
+    check(!LegacyEMI.canReplace(wrong,expected:item.id,build:10),"different signature")
 }
-check(!LegacyEMI.canReplace(nil,expected:"local.emi.development",build:9),"failure is not a match")
+check(!LegacyEMI.canReplace(nil,expected:"local.emi.development",build:10),"failure is not a match")
 check(!LegacyEMI.sameUser(getpid()),"never target self")
 check(!LegacyEMI.sameUser(-1),"invalid PID")
 func step(_ lock: InstanceLock.Result,_ prior: Bool = false,_ owner: Bool = false,

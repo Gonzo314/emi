@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 /bin/sh check-privacy.sh
 d=$(mktemp -d "$PWD/build-privacy-XXXXXXXX")
-trap 'rm -f "$d/Sources/Fixture.swift" "$d/Info.plist" "$d/check-privacy.sh"; rmdir "$d/Sources" "$d"' EXIT
+trap 'rm -f "$d/Sources/Fixture.swift" "$d/Sources/JournalClipboard.swift" "$d/Info.plist" "$d/check-privacy.sh"; rmdir "$d/Sources" "$d"' EXIT
 cp Info.plist check-privacy.sh "$d"
 mkdir "$d/Sources"
 expect_rejection() {
@@ -13,12 +13,18 @@ expect_rejection() {
         exit 1
     fi
 }
-for line in 'import Network' 'URLSession.shared' 'NSAppleScript' 'NSPasteboard.general' 'UserDefaults.standard' 'socket(' 'NSWorkspace.shared.open(' 'AudioHardwareCreateProcessTap' 'TCC.db' 'SecItemCopyMatching' 'O_WRONLY' 'import Security' 'import CoreAudio' 'app.forceTerminate()' 'app.terminate()' 'kill(' 'O_CREAT'; do
+for line in 'import Network' 'URLSession.shared' 'NSAppleScript' 'NSPasteboard.general' 'UserDefaults.standard' 'socket(' 'NSWorkspace.shared.open(' 'AudioHardwareCreateProcessTap' 'TCC.db' 'SecItemCopyMatching' 'O_WRONLY' 'import Security' 'import CoreAudio' 'app.forceTerminate()' 'app.terminate()' 'kill(' 'O_CREAT' 'JournalClipboard.write("automatic")' 'writeLog("automatic")' 'PasteboardCopyItemFlavorData('; do
     printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
     expect_rejection
 done
 printf 'import Foundation\n' > "$d/Sources/Fixture.swift"
+sed 's/\.currentHostOnly/[]/' Sources/JournalClipboard.swift > "$d/Sources/JournalClipboard.swift"
+expect_rejection
+cp Sources/JournalClipboard.swift "$d/Sources/"
+printf '\n_ = board.string(forType: .string)\n' >> "$d/Sources/JournalClipboard.swift"
+expect_rejection
+cp Sources/JournalClipboard.swift "$d/Sources/"
 /bin/sh "$d/check-privacy.sh"
 /usr/bin/plutil -insert NSMicrophoneUsageDescription -string Fixture "$d/Info.plist"
 expect_rejection
-echo "18 negative privacy fixtures rejected."
+echo "23 negative privacy fixtures rejected."

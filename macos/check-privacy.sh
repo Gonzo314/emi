@@ -16,6 +16,21 @@ if printf '%s\n' "$plist" | /usr/bin/grep -E 'CFBundle(URLTypes|DocumentTypes)|N
 fi
 for source in Sources/*.swift; do
     [ -r "$source" ] && [ -f "$source" ] && [ ! -L "$source" ] || exit 1
+    # Allow exactly one small, write-only clipboard adapter and its explicit UI path.
+    # Recheck plain text, currentHostOnly and lack of reads before updating this hash.
+    if [ "$source" = Sources/JournalClipboard.swift ]; then
+        hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+        [ "$hash" = "6858435c95566f069291c44f759bb820d24fac7312dc23f3b14a36b23c9db040" ] || exit 1
+    else
+        if /usr/bin/grep -Eq 'NSPasteboard|Pasteboard(Create|Copy|Get|Put|Clear)' "$source"; then exit 1; fi
+        extra=$(/usr/bin/grep -E 'JournalClipboard|writeLog' "$source" || :)
+        if [ "$source" = Sources/Panel.swift ]; then
+            extra=$(printf '%s\n' "$extra" | /usr/bin/grep -Fvx \
+              -e '    var writeLog: (String) -> Bool = { JournalClipboard.write($0) }' \
+              -e '        let copied = writeLog("EMI  ·  " + detailsTitle.stringValue + "  ·  " + headline.stringValue' || :)
+        fi
+        [ -z "$extra" ] || exit 1
+    fi
     # Fail on new preferences, storage, keychain, audio capture or app launches.
     # Match the exact reviewed settings lines, never an entire module.
     case "$source" in
@@ -55,7 +70,7 @@ if printf '%s\n' "$imports" | /usr/bin/grep -vEx 'import (AppKit|CryptoKit|Found
     echo "Review new dependencies." >&2
     exit 1
 fi
-if /usr/bin/grep -nE 'https?://|URLSession|NSURLConnection|NWConnection|NWListener|WebSocket|WebView|NSAppleScript|NSXPC|Process[(.]|NSPasteboard|FileHandle|\.write\(to:|CGEventTap|CGWindowList|AVCapture|AudioDeviceStart|AudioHardwareCreateProcessTap|AudioQueueNewInput|TCC\.db|(^|[^[:alnum:]_])(socket|connect|sendto|listen|execve|posix_spawn|popen|system|dlopen)[[:space:]]*\(' Sources/*.swift; then
+if /usr/bin/grep -nE 'https?://|URLSession|NSURLConnection|NWConnection|NWListener|WebSocket|WebView|NSAppleScript|NSXPC|Process[(.]|FileHandle|\.write\(to:|CGEventTap|CGWindowList|AVCapture|AudioDeviceStart|AudioHardwareCreateProcessTap|AudioQueueNewInput|TCC\.db|(^|[^[:alnum:]_])(socket|connect|sendto|listen|execve|posix_spawn|popen|system|dlopen)[[:space:]]*\(' Sources/*.swift; then
     echo "Review new I/O, storage, messaging or command code." >&2
     exit 1
 else

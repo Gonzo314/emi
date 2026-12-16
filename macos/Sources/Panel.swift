@@ -162,6 +162,9 @@ final class EMIView: NSViewController {
     private var usage: NSTextField!
     private var action: NSButton!
     private var acknowledge: NSButton!
+    private var copyLogButton: NSButton!
+    private var copyReset: DispatchWorkItem?
+    var writeLog: (String) -> Bool = { JournalClipboard.write($0) }
     private var dismissButton: NSButton!
     private let events = NSScrollView(frame:NSRect(x:20,y:291,width:328,height:extensionHeight-51))
     private let eventText = NSTextView(frame:NSRect(x:0,y:0,width:328,height:extensionHeight-51))
@@ -239,12 +242,20 @@ final class EMIView: NSViewController {
         events.documentView = eventText
         v.addSubview(events)
         events.isHidden = true
-        detailsTitle = text(v,"SESSION DETAILS",18,265,186,10,.bold,muted)
+        detailsTitle = text(v,"SESSION DETAILS",18,265,124,10,.bold,muted)
         detailsTitle.isHidden = true
+        copyLogButton = NSButton(title:"Copy log",target:self,action:#selector(copyLog))
+        copyLogButton.controlSize = .small
+        copyLogButton.bezelStyle = .rounded
+        copyLogButton.frame = NSRect(x:143,y:257,width:91,height:29)
+        copyLogButton.toolTip = "Copy all retained events and explanations as text on this Mac. Check filenames before sharing."
+        copyLogButton.setAccessibilityHelp(copyLogButton.toolTip)
+        copyLogButton.isHidden = true
+        v.addSubview(copyLogButton)
         acknowledge = NSButton(title:"Mark reviewed",target:self,action:#selector(mark))
         acknowledge.bezelStyle = .rounded
         acknowledge.controlSize = .small
-        acknowledge.frame = NSRect(x:213,y:257,width:143,height:29)
+        acknowledge.frame = NSRect(x:235,y:257,width:121,height:29)
         acknowledge.toolTip = "Clear unread indicators and keep the session history"
         acknowledge.isHidden = true
         v.addSubview(acknowledge)
@@ -267,6 +278,24 @@ final class EMIView: NSViewController {
     @objc func hidePanel() { close() }
     @objc func options(_ sender:NSButton) { showMenu(sender) }
     @objc func mark() { review() }
+    // Use the entire displayed journal, including lines above and below the viewport.
+    // Never ask for a new snapshot, change a selection or mark events as reviewed.
+    @objc private func copyLog() {
+        guard expanded, reviewSheet == nil, linkSheet == nil, !copyLogButton.isHidden,
+              !eventText.string.isEmpty else { return }
+        let copied = writeLog("EMI  ·  " + detailsTitle.stringValue + "  ·  " + headline.stringValue
+                              + "\n\n" + eventText.string)
+        copyReset?.cancel()
+        copyLogButton.title = copied ? "Copied" : "Copy failed"
+        let reset = DispatchWorkItem { [weak self] in self?.resetCopyFeedback() }
+        copyReset = reset
+        DispatchQueue.main.asyncAfter(deadline:.now() + (copied ? 1.6 : 3), execute:reset)
+    }
+    private func resetCopyFeedback() {
+        copyReset?.cancel()
+        copyReset = nil
+        copyLogButton.title = "Copy log"
+    }
     @objc func details() { setExpanded(!expanded) }
     func setExpanded(_ value:Bool) {
         if expanded == value { return }
@@ -274,6 +303,8 @@ final class EMIView: NSViewController {
         let delta: CGFloat = expanded ? Self.extensionHeight : -Self.extensionHeight
         for f in bottom { f.setFrameOrigin(NSPoint(x:f.frame.origin.x,y:f.frame.origin.y+delta)) }
         if !expanded {
+            resetCopyFeedback()
+            copyLogButton.isHidden = true
             eventText.string = ""
             detailLines.removeAll()
         }
@@ -330,11 +361,13 @@ final class EMIView: NSViewController {
         }
         let entries = session.details(expanded: expanded)
         if detailLines != entries {
+            resetCopyFeedback()
             detailLines = entries
             eventText.textStorage?.setAttributedString(formattedDetails(entries))
             eventText.scrollToBeginningOfDocument(nil)
         }
         acknowledge.isHidden = !expanded || session.unread == 0
+        copyLogButton.isHidden = !expanded || session.log.isEmpty
         detailsTitle.stringValue = session.log.isEmpty ? "SESSION DETAILS" : "LATEST EVENTS · \(session.log.count)"
         action.title = expanded ? "Hide details" : (session.unread > 0 || mode == .critical) ? "View changes" : "Session details"
     }

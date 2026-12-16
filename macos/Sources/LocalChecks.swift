@@ -72,7 +72,7 @@ final class LocalChecks {
             case .about:
                 let body = LocalAudit.about(choices,saved:memory.exists,usage:ResourceReview.ownReport(),
                                            network:NetworkReview.ownReport(),count:session.log.count)
-                report = ReviewResult("EMI 2.7  ·  Local build","Free forever  ·  No account or ads",body)
+                report = ReviewResult("EMI 2.8  ·  Local build","Free forever  ·  No account or ads",body)
             default: return
             }
             DispatchQueue.main.async { completion(report) }

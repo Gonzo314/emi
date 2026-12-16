@@ -115,7 +115,8 @@ enum LocalAudit {
             "My records\n\(count) of 24 events in memory. I remember up to eight proxy fingerprints and compare process name fingerprints between manual network checks. Turning Network off clears its comparison. Quit clears the session. Link results and optional reports clear on close. Settings store only your tool choices.",
             saved ? "Mac memory\nA local reference is present or needs review. One encrypted set of fingerprints in Application Support, with a key in Keychain. No address or event history is saved." : "Mac memory\nNo saved reference found. You can save one explicitly in Mac memory.",
             "Remove EMI\nIn Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices in Settings. Quit EMI from the menu, then move EMI.app to the Trash. No helper or login item is installed.",
-            "Review my code\nSee EMI-2.7-Source.zip in the local folder or the source download in the guide. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
+            "Copy log\nOnly when you click Copy log, I put the displayed events and explanations on this Mac’s clipboard as plain text. File names may be personal. Other apps can keep a copy. Copying leaves alerts unchanged.",
+            "Review my code\nSee EMI-2.8-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
         ].joined(separator: "\n\n")
     }
 }

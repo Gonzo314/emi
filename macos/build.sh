@@ -20,7 +20,7 @@ xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/M
 xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/Interaction.swift InteractionTests/main.swift -o test-interaction
 ./test-interaction
 for suite in PanelTests ReviewTests; do
-    xcrun swiftc -swift-version 5 -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift Sources/Review.swift Sources/ReviewPanel.swift Sources/Panel.swift Sources/LinkReview.swift Sources/Artwork.swift "$suite/main.swift" -o "test-$suite"
+    xcrun swiftc -swift-version 5 -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift Sources/Review.swift Sources/ReviewPanel.swift Sources/Panel.swift Sources/JournalClipboard.swift Sources/LinkReview.swift Sources/Artwork.swift "$suite/main.swift" -o "test-$suite"
     "./test-$suite"
 done
 run_suite() {

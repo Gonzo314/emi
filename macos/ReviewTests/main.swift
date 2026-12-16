@@ -55,7 +55,7 @@ controller.requestCheck = { page, reply in
     case .tool(.resources):
         late = reply
     case .tool(.privacy): reply(ReviewResult("Who can access my data?","Sample","Example only"))
-    case .about: reply(ReviewResult("EMI 2.7","Sample",about))
+    case .about: reply(ReviewResult("EMI 2.8","Sample",about))
     default: reply(ReviewResult("Local data","Only here","Example entry\nSample line"))
     }
 }
