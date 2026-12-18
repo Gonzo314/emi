@@ -3,6 +3,10 @@
 enum LoginStatus: CaseIterable {
     case off, enabled, approval, missing, unknown
 
+    // notFound is inconclusive. A revoked, pending or unknown status never
+    // permits registration. Only an explicit switch action can try to add EMI.
+    var canRequest: Bool { self == .off || self == .missing }
+
     var title: String {
         switch self {
         case .off: return "Off"
@@ -17,7 +21,8 @@ enum LoginStatus: CaseIterable {
         case .off: return "Start quietly in the menu bar."
         case .enabled: return "macOS allows a quiet start at login."
         case .approval: return "Review in Login Items or remove the request."
-        case .missing, .unknown: return "Check this copy of EMI in Login Items."
+        case .missing: return "If EMI isn’t listed, switch on to try adding it."
+        case .unknown: return "Check this copy of EMI in Login Items."
         }
     }
 }
@@ -37,15 +42,19 @@ struct LoginControl {
     func apply(_ enabled: Bool, from displayed: LoginStatus) -> Result {
         let before = read()
         guard before == displayed,
-              enabled ? before == .off : (before == .enabled || before == .approval)
+              enabled ? before.canRequest : (before == .enabled || before == .approval)
         else { return Result(status:before,message:nil) }
         var failed = false
         do { try change(enabled) } catch { failed = true }
         let actual = read()
+        if enabled && actual == .missing {
+            return Result(status:actual,message:failed ? "Couldn’t add EMI. See How to add…"
+                                                       : "Not confirmed. See How to add…")
+        }
         let confirmed = actual == (enabled ? .enabled : .off)
         let pending = enabled && actual == .approval
-        let message = failed && !pending ? "Change failed. Check Login Items." :
-            (!confirmed && !pending ? "Change unconfirmed. Check Login Items." : nil)
+        let message: String? = confirmed || pending ? nil :
+            (failed ? "Change failed. Check Login Items." : "Change unconfirmed. Check Login Items.")
         return Result(status:actual,message:message)
     }
 }

@@ -55,7 +55,7 @@ controller.requestCheck = { page, reply in
     case .tool(.resources):
         late = reply
     case .tool(.privacy): reply(ReviewResult("Who can access my data?","Sample","Example only"))
-    case .about: reply(ReviewResult("EMI 2.9","Sample",about))
+    case .about: reply(ReviewResult("EMI 2.9.2","Sample",about))
     default: reply(ReviewResult("Local data","Only here","Example entry\nSample line"))
     }
 }
@@ -207,8 +207,8 @@ for status in LoginStatus.allCases {
     systemState = status
     settings.refreshLogin()
     check(label(settings,status.title) && allFit(settings),"system state and layout: \(status)")
-    check(control().isHidden == (status == .unknown || status == .missing),"unavailable is not off")
-    check(control().isEnabled == (status == .off || status == .enabled),"authorised paths")
+    check(control().isHidden == (status == .unknown),"unavailable is not off")
+    check(control().isEnabled == (status == .off || status == .enabled || status == .missing),"authorised paths")
 }
 let lastReads = reads
 preferences.display(stable,now,session,now,health:.delayed)
@@ -217,6 +217,104 @@ preferences.dismissCheck()
 settings.refreshLogin()
 check(reads == lastReads && writes == confirmedWrites && navigations == 1,"no automatic changes or polling")
 print("Login settings:",count - priorCount,"isolated checks passed.")
+
+// Regression: macOS could report notFound before the first registration.
+// The UI and the write policy must agree, even with a changing system status.
+let missingStart = count
+for seen in LoginStatus.allCases {
+    for current in LoginStatus.allCases {
+        for desired in [false,true] {
+            var requests = [Bool]()
+            let service = LoginControl(read:{ current }, change:{ requests.append($0) })
+            let answer = service.apply(desired,from:seen)
+            let allowed = seen == current && (desired ? (seen == .missing || seen == .off) :
+                (seen == .enabled || seen == .approval))
+            check(requests == (allowed ? [desired] : []) && answer.status == current,"state changed before click")
+        }
+    }
+}
+func visible(_ page: ReviewPanel, _ title: String) -> Bool {
+    buttons(page).contains { $0.title == title && !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled }
+}
+func loginSwitch(_ page: ReviewPanel) -> NSSwitch {
+    page.subviews.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "Open at Login" }!
+}
+func turnOn(_ button: NSSwitch) {
+    button.state = .on
+    check(button.sendAction(button.action,to:button.target),"real switch action")
+}
+for appearance in [NSAppearance.Name.aqua,.darkAqua] {
+    for outcome in LoginStatus.allCases {
+        for throwsError in [false,true] {
+            var status = LoginStatus.missing
+            var calls = [Bool]()
+            var lookups = 0
+            var opened = 0
+            let screen = ReviewPanel(frame:NSRect(x:0,y:0,width:368,height:516))
+            screen.appearance = NSAppearance(named:appearance)
+            screen.login = LoginControl(read:{ lookups += 1; return status },change:{ [weak screen] value in
+                calls.append(value)
+                guard let screen else { fatalError("sheet released") }
+                let button = loginSwitch(screen)
+                check(!button.isEnabled && button.state == .off,"no optimistic On while registering")
+                // Simulate foreground activation and a second action during the first.
+                screen.refreshLogin()
+                if calls.count == 1 { turnOn(button) }
+                status = outcome
+                if throwsError { throw Rejection.denied }
+            },openSettings:{ opened += 1 })
+            screen.start(Choices(),at:.settings)
+            let toggle = loginSwitch(screen)
+            check(label(screen,"Item not found") && visible(screen,"How to add…") && visible(screen,"Login Items…"),"missing controls")
+            check(!toggle.isHidden && toggle.isEnabled && toggle.state == .off && allFit(screen),"missing switch visible")
+            check(calls.isEmpty && lookups == 1 && opened == 0,"no implicit action")
+            turnOn(toggle)
+            check(calls == [true] && lookups == 3 && opened == 0,"exactly one request bracketed by reads")
+            check(label(screen,outcome.title) && allFit(screen),"always use the system result")
+            check(toggle.state == (outcome == .enabled ? .on : .off),"On requires enabled")
+            check(visible(screen,"How to add…") == (outcome == .off || outcome == .missing),"no bypass")
+            check(visible(screen,"Remove request") == (outcome == .approval),"only pending may cancel")
+            if outcome == .missing {
+                check(label(screen,throwsError ? "Couldn’t add EMI. See How to add…" : "Not confirmed. See How to add…"),"clear fallback")
+                screen.refreshLogin()
+                turnOn(toggle)
+                check(!toggle.isEnabled && toggle.state == .off && calls == [true],"no retry on refresh or second tap")
+                click(screen,"How to add…")
+                let notes = field(screen)!
+                check(notes.string.contains("don’t add another copy") && notes.string.contains("+ below Open at Login") &&
+                      notes.string.contains("~/Applications/EMI.app") && notes.string.contains("click −"),"manual path and removal")
+                check(!notes.isEditable && !notes.isAutomaticLinkDetectionEnabled && opened == 0 && calls == [true],"help is local")
+                check(buttons(screen).filter { !$0.isHidden && !$0.title.isEmpty }.allSatisfy {
+                    $0.intrinsicContentSize.width <= $0.frame.width && screen.bounds.contains($0.frame)
+                },"help controls fit")
+                click(screen,"Login Items…")
+                click(screen,"Back to Settings")
+                check(opened == 1 && calls == [true] && !loginSwitch(screen).isEnabled,"return cannot repeat")
+                click(screen,"How to add…")
+                status = .approval
+                screen.refreshLogin()
+                check(screen.page == .settings && visible(screen,"Remove request") && !visible(screen,"How to add…"),"withdraw stale advice")
+            }
+            screen.clear()
+        }
+    }
+}
+for changed in [LoginStatus.off,.enabled,.approval,.unknown] {
+    var status = LoginStatus.missing
+    var countWrites = 0
+    let panel = ReviewPanel(frame:NSRect(x:0,y:0,width:368,height:516))
+    panel.login = LoginControl(read:{ status },change:{ _ in countWrites += 1 })
+    panel.start(Choices(),at:.settings)
+    status = changed
+    turnOn(loginSwitch(panel))
+    check(label(panel,changed.title) && countWrites == 0,"stale request never writes")
+    status = .missing
+    panel.refreshLogin()
+    status = changed
+    click(panel,"How to add…")
+    check(panel.page == .settings && label(panel,changed.title) && countWrites == 0,"stale help rechecks")
+}
+print("Missing login item:",count - missingStart,"isolated checks passed.")
 
 let startCount = count
 var pulse = Monitoring(start:20)

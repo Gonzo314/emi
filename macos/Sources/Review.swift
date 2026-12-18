@@ -30,13 +30,14 @@ struct Choices {
     }
 }
 enum ReviewPage: Equatable {
-    case overview, audit, tool(Tool), memory, about, settings, save, forget
+    case overview, audit, tool(Tool), memory, about, settings, loginHelp, save, forget
     var title: String {
         switch self {
         case .overview: return "Mac check"
         case .audit: return "Local report"
         case .tool(let tool): return tool.rawValue
         case .settings: return "Settings"
+        case .loginHelp: return "Open at Login"
         case .memory: return "Mac memory"
         case .about: return "About my activity"
         case .save: return "Save this state?"
@@ -118,7 +119,7 @@ enum LocalAudit {
             "Monitoring\nA periodic check confirms monitoring. If checks are delayed, the panel shows the last results. If the time stays unchanged, quit and reopen EMI. Changes during a gap may be missed.",
             "Remove EMI\nTurn off Open at Login first and check Login Items. In Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices in Settings. Quit EMI from the menu, then move EMI.app to the Trash.",
             "Copy log\nOnly when you click Copy log, I put the displayed events and explanations on this Mac’s clipboard as plain text. File names may be personal. Other apps can keep a copy. Copying leaves alerts unchanged.",
-            "Review my code\nSee EMI-2.9-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
+            "Review my code\nSee EMI-2.9.2-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
         ].joined(separator: "\n\n")
     }
 }

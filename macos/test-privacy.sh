@@ -17,7 +17,7 @@ for line in 'import Network' 'URLSession.shared' 'NSAppleScript' 'NSPasteboard.g
     printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
     expect_rejection
 done
-for line in 'import ServiceManagement' 'SMAppService.mainApp.register()' 'SMLoginItemSetEnabled(' 'login.apply(true,from:.off)' 'login.change(true)' 'login.openSettings()' 'changeLogin(true)'; do
+for line in 'import ServiceManagement' 'SMAppService.mainApp.register()' 'SMLoginItemSetEnabled(' 'login.apply(true,from:.off)' 'login.apply(true,from:.missing)' 'login.change(true)' 'login.openSettings()' 'changeLogin(true)' 'LSSharedFileListInsertItemURL('; do
     printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
     expect_rejection
 done
@@ -35,4 +35,4 @@ cp Sources/JournalClipboard.swift "$d/Sources/"
 /bin/sh "$d/check-privacy.sh"
 /usr/bin/plutil -insert NSMicrophoneUsageDescription -string Fixture "$d/Info.plist"
 expect_rejection
-echo "31 negative privacy fixtures rejected."
+echo "33 negative privacy fixtures rejected."

@@ -1,23 +1,34 @@
-# EMI 2.9 · Local test build
+# EMI 2.9.2 · Local test build
 
 A menu bar indicator for Apple Silicon Macs on macOS 14 or later. First open the new version manually. No account or administrator privileges are required. The optional saved state and tool preferences are local to the user.
 
 ## Open at Login
 
 1. Keep one copy of this build in a stable local location. Open it, click **emi** and choose **… → Settings → Open at Login**. The switch requests a [macOS login item](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp) for this app in the current account. There is no helper, custom launch agent, daemon or automatic registration.
-2. **On** means macOS currently allows this item. **Off** means the item is unregistered. **Off · Needs approval** means the request is pending or access was revoked. Choose **Login Items…** to review it in macOS or **Remove request** to unregister it. For a missing item, unknown status, failure or unconfirmed change, check System Settings → General → Login Items & Extensions. Reopen EMI Settings to read the status again. See [Apple's service states](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum).
+2. **On** means macOS currently allows this item. **Off** means the item is unregistered. **Off · Needs approval** means the request is pending or access was revoked. Choose **Login Items…** to review it in macOS or **Remove request** to unregister it. For an unknown status, check System Settings → General → Login Items & Extensions. Do not try to bypass approval. Reopen EMI Settings to read the status again. See [Apple's service states](https://developer.apple.com/documentation/servicemanagement/smappservice/status-swift.enum).
 3. To verify, quit EMI normally before a planned sign-out. After signing in again, look for a single **emi** with no panel or focus change. Check the version in the menu. Look for **Monitoring · 4/4** or **Partial** and watch **Checked** advance with the panel left open for about ten seconds. Opening the panel itself can refresh the time. A manual audit alone cannot confirm them.
 4. Turn **Open at Login** off before moving, replacing or deleting this build. Pending requests have a separate removal button. Verify in [Login Items](https://support.apple.com/guide/mac-help/mh15189/mac). Each local build has its own identifier. New builds cannot remove another build's login item. **Quit EMI** ends only this session. Resetting tool choices leaves login settings alone.
+
+### If you see Item not found
+
+The system could not find this service. This does not tell EMI whether a separate entry exists in the list. First check **Login Items… → Open at Login**. If EMI already appears, do not add a second copy.
+
+- If EMI is absent, use the **Open at Login** switch in EMI Settings. This requests registration of the running copy once. EMI checks the status before and after the request. A changed status cancels the original action. **On** requires a system result of **enabled**.
+- If the system still reports **Item not found**, the switch stays off. There is no automatic retry. **How to add…** shows instructions only. Close and reopen Settings for a fresh attempt.
+- For manual setup, check the list again. Only if EMI is still absent and no approval is pending, click **+** below **Open at Login**, select that same installed EMI.app and click **Open**. For a copy installed in your home Applications folder, select `~/Applications/EMI.app`. Do not add a build, backup or duplicate. Check that the list contains EMI once.
+- A manual entry may not be reflected by the switch. Manage that entry directly in macOS. To undo, select it and click **−**. [Apple's instructions](https://support.apple.com/guide/mac-help/open-items-automatically-when-you-log-in-mh15189/mac).
+
+### What confirms monitoring
 
 The initial snapshot and manual refreshes do not prove the timer is working. Starting or waking waits for a periodic check, normally within about five seconds. **Monitoring** means a recent timer result and four readable sources. **Partial** reports how many are readable. **Unavailable** means zero. After 15 seconds of awake time without a periodic result, EMI reports a delay even if another check succeeded. Last results may be stale. If the time stays unchanged, quit and reopen the app. A new timer result clears the delay. A missing icon alone cannot confirm monitoring. The OS may hide menu items or reject a local signature.
 
 ## One session
 
-Build 11 uses `local.emi.development.b11` so Finder can open it separately from the previous series. The hidden tools preference stays in the original `local.emi.development` suite. A per-user lock gates both the status item and monitoring. Keep the empty lock file in Application Support in place. A second 2.9 process cannot start monitoring. On manual upgrade, a verified older local copy receives a normal Quit request. The new session waits for it to leave. Review any unsaved events before upgrading. At login, an existing session takes precedence. Login, service, restore and unrecognised startup events stay quiet.
+Build 13 uses `local.emi.development.b13` so Finder can open it separately from the previous series. The hidden tools preference stays in the original `local.emi.development` suite. A per-user lock gates both the status item and monitoring. Keep the empty lock file in Application Support in place. A second 2.9.2 process cannot start monitoring. On manual upgrade, a verified older local copy receives a normal Quit request. The new session waits for it to leave. Review any unsaved events before upgrading. At login, an existing session takes precedence. Login, service, restore and unrecognised startup events stay quiet.
 
 Versions before 2.7 do not take this lock. An older copy opened later can show a second icon briefly. If a copy cannot be identified or refuses to quit, check its version and quit it manually. No automatic force quit. Check saved state access after an upgrade. Separate ad hoc signatures may affect Keychain access.
 
-For each later local release, increment the bundle version and give it a distinct build suffix. Verify the exact predecessor against its archived source and artifacts, run `codesign --verify --strict` and inspect `codesign -dv --verbose=4` on that archive. Pin its identifier, build and CDHash in `LegacyEMI.known`. Never trust a bundle name, path or version alone. Keep the lock path and settings suite stable. Run the independent process tests and repeat the manual handoff and refusal checks on an authorised test Mac. These local identifiers are not a public update strategy.
+For each later local release, increment the bundle version and give it a distinct build suffix. Verify the exact predecessor against its archived source and artifacts, run `codesign --verify --strict` and inspect `codesign -dv --verbose=4` on that archive. Pin its identifier, build and CDHash in `LegacyEMI.known`. Never trust a bundle name, path or version alone. Keep the lock path and settings suite stable. After upgrading, verify the login item for the installed copy. A previous build’s login setting may not carry over. Run the independent process tests and repeat the manual handoff and refusal checks on an authorised test Mac. These local identifiers are not a public update strategy.
 
 ## Check My Mac
 
@@ -36,7 +47,7 @@ This prototype uses libproc interfaces marked private and subject to change in t
 1. Open **EMI.app**. If it starts in the background, click **emi** in the menu bar. Look for the source count and **Checked** time. The display also reports cumulative process CPU time and peak resident memory.
 2. Use **Session details** to expand the in-memory activity log. With no changes it explains the baseline. Click **Hide details** to collapse it. Dismissing a panel does not acknowledge alerts.
 3. Click **emi** once to hide the panel and again to reopen it. A double-click should leave it open. Try **Dismiss**, Escape while the panel has focus, and clicking another app. Each should hide only the panel. Wait a few seconds and check the timestamp after reopening it.
-4. Right-click or Control-click **emi** for **Open panel**, **Session details** and **Quit EMI**. The ellipsis inside the panel has the same commands. Reopening the running app in Finder is an alternate route to the panel.
+4. Right-click or Control-click **emi**. The commands in order are **Open panel**, **Session details**, **Check My Mac**, **About my activity**, **Settings** (⌘,) and **Quit EMI**. The ellipsis inside the panel has the same commands. Reopening the running app in Finder is an alternate route to the panel.
 5. **Quit EMI** ends monitoring and discards the session history. No private data or settings need to be changed for this test.
 
 EMI routes primary and secondary clicks directly through the status bar button. A dismissal from an earlier panel presentation is ignored once the panel reopens. While the panel is open only, AppKit delivers mouse-down signals from other apps. The handler ignores the event object, reads no location or contents and stores nothing. It is removed on dismissal. There is no global keyboard monitor. The panel handles Escape locally.

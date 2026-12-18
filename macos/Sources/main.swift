@@ -313,8 +313,8 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(withTitle:"Open panel",action:#selector(openFromMenu),keyEquivalent:"").target = self
         menu.addItem(withTitle:"Session details",action:#selector(detailsFromMenu),keyEquivalent:"").target = self
         menu.addItem(withTitle:"Check My Mac",action:#selector(checkFromMenu),keyEquivalent:"").target = self
-        menu.addItem(withTitle:"Settings…",action:#selector(settingsFromMenu),keyEquivalent:",").target = self
         menu.addItem(withTitle:"About my activity",action:#selector(aboutFromMenu),keyEquivalent:"").target = self
+        menu.addItem(withTitle:"Settings",action:#selector(settingsFromMenu),keyEquivalent:",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit EMI",action:#selector(quit),keyEquivalent:"").target = self
         menuOpen = true

@@ -12,6 +12,9 @@ final class ReviewPanel: NSView {
     private weak var loginStatus: NSTextField?
     private weak var loginHint: NSTextField?
     private weak var removeRequest: NSButton?
+    private weak var addHelp: NSButton?
+    private var changingLogin = false
+    private var missingFeedback: String?
     private weak var monitor: NSTextField?
     var monitorTitle = "" { didSet { monitor?.stringValue = monitorTitle } }
     var request: (ReviewPage, @escaping (ReviewResult) -> Void) -> Void = { _,_ in }
@@ -31,6 +34,7 @@ final class ReviewPanel: NSView {
     }
     func start(_ selection: Choices, at initial: ReviewPage) {
         choices = selection
+        missingFeedback = nil
         backToMain = initial != .overview
         show(initial)
     }
@@ -92,6 +96,7 @@ final class ReviewPanel: NSView {
     }
     private func goBack() {
         switch page {
+        case .loginHelp: show(.settings)
         case .save, .forget: show(.memory)
         case .overview: onClose()
         default: if backToMain { onClose() } else { show(.overview) }
@@ -146,7 +151,12 @@ final class ReviewPanel: NSView {
         control.identifier = .init("Open at Login")
         addSubview(control)
         loginSwitch = control
-        button("Login Items…",21,114,141) { [weak self] in self?.login.openSettings() }
+        loginItemsButton(at:114)
+        let help = NSButton(title:"How to add…",target:nil,action:nil)
+        help.frame = NSRect(x:174,y:114,width:172,height:34)
+        help.toolTip = "Check for an existing entry and add this copy manually if needed."
+        wire(help) { [weak self] in self?.show(.loginHelp) }
+        addHelp = help
         let remove = NSButton(title:"Remove request",target:nil,action:nil)
         remove.frame = NSRect(x:174,y:114,width:172,height:34)
         wire(remove) { [weak self] in
@@ -168,32 +178,70 @@ final class ReviewPanel: NSView {
         monitor = caption(self,monitorTitle,19,458,330,12,.medium)
         caption(self,"Quit EMI ends this session only.",19,479,330,11.5,.regular,muted)
     }
+    private func loginItemsButton(at y: CGFloat) {
+        button("Login Items…",21,y,141) { [weak self] in self?.login.openSettings() }
+    }
+    private func loginHelp() {
+        let steps = """
+        1   Check the list first
+        Click Login Items… and look under Open at Login. If EMI is already there, don’t add another copy. Review any request for approval in macOS.
+
+        2   Only if EMI is absent
+        Click + below Open at Login. Select this same EMI.app and click Open. For a copy in your home Applications folder, choose
+        ~/Applications/EMI.app
+
+        3   Check or undo
+        Check that EMI appears once. A manual entry may not change the switch here. To remove it, select that entry and click − in macOS.
+        """
+        document(ReviewResult("Add this copy manually","Only if the switch didn’t work",steps),bottom:449)
+        loginItemsButton(at:464)
+        button("Back to Settings",174,464,172) { [weak self] in self?.show(.settings) }
+    }
     func refreshLogin() {
+        guard !changingLogin else { return }
+        if page == .loginHelp {
+            if !login.read().canRequest { show(.settings) }
+            return
+        }
         guard page == .settings, loginSwitch != nil else { return }
         displayLogin(login.read())
     }
     private func displayLogin(_ status: LoginStatus, message: String? = nil) {
         displayedLogin = status
-        loginSwitch?.isEnabled = status == .enabled || status == .off
+        // Keep the manual route available after an inconclusive add. A refresh
+        // or a second tap in this same sheet must not submit another request.
+        if status != .missing { missingFeedback = nil }
+        let hint = message ?? missingFeedback ?? status.explanation
+        loginSwitch?.isEnabled = status == .enabled || (status.canRequest && missingFeedback == nil)
         loginSwitch?.state = status == .enabled ? .on : .off
-        loginSwitch?.isHidden = status == .missing || status == .unknown
+        loginSwitch?.isHidden = status == .unknown
         loginSwitch?.setAccessibilityLabel("Open at Login. " + status.title)
-        loginSwitch?.toolTip = message ?? status.explanation
+        loginSwitch?.toolTip = hint
+        loginSwitch?.setAccessibilityHelp(hint)
         loginStatus?.stringValue = status.title
-        loginHint?.stringValue = message ?? status.explanation
+        loginHint?.stringValue = hint
+        addHelp?.isHidden = !status.canRequest
         removeRequest?.isHidden = status != .approval
     }
     @objc private func toggleLogin(_ sender: NSSwitch) {
-        guard sender === loginSwitch, sender.isEnabled else { return }
-        changeLogin(sender.state == .on)
+        guard sender === loginSwitch else { return }
+        let enabled = sender.state == .on
+        sender.state = displayedLogin == .enabled ? .on : .off
+        guard sender.isEnabled, !sender.isHidden else { return }
+        changeLogin(enabled)
     }
     private func changeLogin(_ enabled: Bool) {
-        guard page == .settings, let control = loginSwitch else { return }
+        guard page == .settings, !changingLogin, let control = loginSwitch else { return }
+        changingLogin = true
+        defer { changingLogin = false }
         control.isEnabled = false
         removeRequest?.isEnabled = false
+        addHelp?.isEnabled = false
         let result = login.apply(enabled,from:displayedLogin)
         guard control === loginSwitch else { return }
+        if enabled && result.status == .missing { missingFeedback = result.message }
         removeRequest?.isEnabled = true
+        addHelp?.isEnabled = true
         displayLogin(result.status,message:result.message)
     }
 
@@ -289,6 +337,11 @@ final class ReviewPanel: NSView {
     }
 
     func show(_ destination: ReviewPage) {
+        if destination == .loginHelp {
+            guard page == .settings, !changingLogin, displayedLogin.canRequest else { return }
+            let current = login.read()
+            guard current == displayedLogin else { displayLogin(current); return }
+        }
         if case .tool(let tool) = destination, !choices.shows(tool) || tool == .links { return }
         if destination == .audit && audit == nil { return }
         reset()
@@ -296,6 +349,7 @@ final class ReviewPanel: NSView {
         header(page.title)
         switch page {
         case .settings: settings()
+        case .loginHelp: loginHelp()
         case .audit: if let audit { result(audit) }
         case .save, .forget: confirm(page)
         default: load(page)

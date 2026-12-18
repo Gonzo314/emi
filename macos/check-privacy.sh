@@ -32,9 +32,9 @@ for source in Sources/*.swift; do
                 -e '        do { try change(enabled) } catch { failed = true }' || :) ;;
         Sources/ReviewPanel.swift)
             routes=$(printf '%s\n' "$routes" | /usr/bin/grep -Fvx \
-                -e '        button("Login Items…",21,114,141) { [weak self] in self?.login.openSettings() }' \
+                -e '        button("Login Items…",21,y,141) { [weak self] in self?.login.openSettings() }' \
                 -e '            self.changeLogin(false)' \
-                -e '        changeLogin(sender.state == .on)' \
+                -e '        changeLogin(enabled)' \
                 -e '    private func changeLogin(_ enabled: Bool) {' \
                 -e '        let result = login.apply(enabled,from:displayedLogin)' || :) ;;
     esac

@@ -25,7 +25,9 @@ enum LegacyEMI {
         Identity("local.emi.development",7,"c9193aa8b51e50ba7283d8a5f6908d4bc398905f"),
         Identity("local.emi.development",8,"ff73109161aa604e26bdc42b339d6983dead0b8b"),
         Identity("local.emi.development.b9",9,"c8664b12f5de1bd77c895cebb8fc49bab2199118"),
-        Identity("local.emi.development.b10",10,"4dc0dce75a8e197aff34ab33e478a917d548a5c5")
+        Identity("local.emi.development.b10",10,"4dc0dce75a8e197aff34ab33e478a917d548a5c5"),
+        Identity("local.emi.development.b11",11,"7d3b74e3afabbde9f930c1155698620e0e7d5794"),
+        Identity("local.emi.development.b12",12,"658383f98dc0126bd152e63372f42d29e8968095")
     ]
     static let identifiers = Set(known.map(\.id))
 
