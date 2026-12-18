@@ -4,7 +4,9 @@
 
 **2.9 · Source and tests · Apple Silicon · macOS 14 or later**
 
-[Download source ZIP](https://github.com/Gonzo314/emi/archive/refs/heads/main.zip) · [Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh)
+[Download 2.9 source ZIP](https://github.com/Gonzo314/emi/archive/c744cc191c72d8486fbe031281f9a20e09619639.zip) · [Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh)
+
+**Руководство на русском языке** · [Скачать PDF](https://github.com/Gonzo314/emi/raw/refs/heads/main/docs/EMI-2.9-Guide.pdf) · [Читать на GitHub](docs/EMI-2.9-Guide.md)
 
 ## What it does
 
