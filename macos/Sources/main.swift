@@ -17,13 +17,17 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var body: EMIView?
     private var session = Session()
     private let instance = InstanceCoordinator()
+    private var requestedPanel = false
+    private var monitoring = Monitoring(start:ProcessInfo.processInfo.systemUptime)
+    private var health: Monitoring.State { monitoring.state(at:ProcessInfo.processInfo.systemUptime) }
+    private var deadline: DispatchSourceTimer?
     private lazy var checks = LocalChecks()
     private var nextSheet: ReviewPage?
     private var linkState: LinkReview.Level?
     private var shownSignal: Signal {
         if session.signal == .critical || linkState == .stop { return .critical }
         if linkState == .review || linkState == .unclear { return .attention }
-        return session.signal
+        return health.signal(session.signal)
     }
     private var data: (Snapshot, Date)?
     private var first: Date?
@@ -40,9 +44,28 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var anchor: NSRect = .zero
 
     func applicationDidFinishLaunching(_ note:Notification) {
-        instance.launch { [weak self] in self?.startMonitoring() }
+        let intent = LaunchIntent.classify(NSAppleEventManager.shared().currentAppleEvent,reopen:false)
+        // A background open may be an explicit upgrade. Never promote it to
+        // the foreground. An intentional tray click or Finder reopen still works.
+        instance.launch(quiet:intent == .quiet) { [weak self] in
+            guard let self else { return }
+            if intent == .manual && NSApp.isActive { self.requestedPanel = true }
+            self.startMonitoring()
+        }
     }
 
+    // This one-shot deadline only fires if periodic callbacks stop. No extra
+    // repeating poll and no wakeup for healthy background checks.
+    private func armDeadline() {
+        let remaining = monitoring.deadline - ProcessInfo.processInfo.systemUptime
+        if remaining > 0 { deadline?.schedule(deadline:.now()+remaining) }
+    }
+    private func awaitChecks() {
+        monitoring = Monitoring(start:ProcessInfo.processInfo.systemUptime)
+        armDeadline()
+        updateItem(newEvent:false)
+        render()
+    }
     private func startMonitoring() {
         item = NSStatusBar.system.statusItem(withLength:TrayMark.itemWidth)
         // A single target/action path on every supported version. Do not mix
@@ -53,11 +76,25 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.isEnabled = true
         }
-        updateItem(newEvent:false)
-        wake = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didWakeNotification,
-              object:nil,queue:.main) { _ in Watcher.shared.refresh() }
-        Watcher.shared.start { [weak self] snapshot, updates, time in
+        let deadline = DispatchSource.makeTimerSource(queue:.main)
+        self.deadline = deadline
+        deadline.setEventHandler { [weak self] in
             guard let self else { return }
+            if self.health != .delayed { self.armDeadline(); return }
+            self.updateItem(newEvent:false)
+            self.render()
+        }
+        deadline.activate()
+        awaitChecks()
+        wake = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didWakeNotification,
+              object:nil,queue:.main) { [weak self] _ in
+            self?.awaitChecks()
+            Watcher.shared.refresh()
+        }
+        Watcher.shared.start { [weak self] snapshot, updates, time, timing in
+            guard let self else { return }
+            self.monitoring.record(timing,readable:snapshot.readable)
+            if timing.periodic { self.armDeadline() }
             if self.first == nil {
                 self.first = time
                 self.checks.compareAtStart(snapshot) { [weak self] changed, complete in
@@ -72,12 +109,19 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.updateItem(newEvent:fresh)
             self.render()
         }
-        // Give this manual test build immediate visual feedback on launch.
-        DispatchQueue.main.async { [weak self] in self?.handle(.open) }
+        if requestedPanel {
+            requestedPanel = false
+            handle(.open)
+        }
     }
     private func render() {
-        guard isOpen, let (snap,time) = data, let start = first else { return }
-        body?.display(snap,time,session,start)
+        guard isOpen else { return }
+        let status = health
+        if let (snap,time) = data, let start = first {
+            body?.display(snap,time,session,start,health:status)
+        } else {
+            body?.awaitFirstCheck(status)
+        }
     }
     private func drawMark(_ dx:CGFloat) {
         guard let button = item.button else {return}
@@ -99,10 +143,9 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let info:String
         switch session.signal {
-        case .normal: info = "No pending changes"
-        case .limited: info = data == nil ? "Checking" : "Partial coverage"
-        case .attention: info = "Changes to review"
-        case .critical: info = "Review now. Open EMI for details"
+        case .normal, .limited: info = ""
+        case .attention: info = "Changes to review · "
+        case .critical: info = "Review now · "
         }
         let linkInfo:String
         switch linkState {
@@ -110,7 +153,7 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .review, .unclear: linkInfo = "Review link · "
         default: linkInfo = ""
         }
-        let summary = "EMI · \(linkInfo)\(info) · \(data?.0.readable ?? 0)/4 sources"
+        let summary = "EMI · \(linkInfo)\(info)\(health.title)"
         if btn.toolTip != summary { btn.toolTip = summary; btn.setAccessibilityLabel(summary) }
         guard newEvent, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               Date().timeIntervalSince(lastMotion) > 3 else {return}
@@ -131,6 +174,7 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func prepare() {
         guard window == nil else { return }
         let vc = EMIView()
+        vc.login = .system
         vc.choices = checks.choices
         vc.requestCheck = { [weak self] page, reply in
             guard let self else { return }
@@ -254,6 +298,9 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowDidResignKey(_ notification:Notification) { dismissIfInactive() }
     func applicationDidResignActive(_ notification:Notification) { dismissIfInactive() }
+    func applicationDidBecomeActive(_ notification:Notification) {
+        body?.reviewSheet?.refreshLogin()
+    }
 
     private func options(_ sender:NSButton) {
         guard !menuOpen else { return }
@@ -300,15 +347,19 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc private func quit() { NSApplication.shared.terminate(nil) }
 
+    func applicationShouldOpenUntitledFile(_ sender:NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
-        if item != nil { handle(.open) }
-        return true
+        if LaunchIntent.classify(NSAppleEventManager.shared().currentAppleEvent,reopen:true) == .manual {
+            if item == nil { requestedPanel = true } else { handle(.open) }
+        }
+        return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         if isOpen { handle(.close) }
     }
     func applicationWillTerminate(_ notification:Notification) {
+        deadline?.cancel()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
         motion?.invalidate()
         handle(.close)

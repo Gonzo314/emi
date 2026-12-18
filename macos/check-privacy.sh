@@ -9,6 +9,7 @@ principal=$(/usr/bin/plutil -extract NSPrincipalClass raw -o - Info.plist)
 build=$(/usr/bin/plutil -extract CFBundleVersion raw -o - Info.plist)
 [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - Info.plist)" = "local.emi.development.b$build" ] || exit 1
 [ "$(/usr/bin/plutil -extract LSMultipleInstancesProhibited raw -o - Info.plist)" = true ] || exit 1
+[ "$(/usr/bin/plutil -extract LSUIElement raw -o - Info.plist)" = true ] || exit 1
 [ "$principal" = NSApplication ] || { echo "Review application entry point." >&2; exit 1; }
 if printf '%s\n' "$plist" | /usr/bin/grep -E 'CFBundle(URLTypes|DocumentTypes)|NSAppleEvents|NSMicrophone|NSCamera|NSServices|NSBonjour|NSLocalNetwork|NSBluetooth|NSLocation|NSContacts|NSSystemExtension'; then
     echo "New entry point or permission needs review." >&2
@@ -16,6 +17,28 @@ if printf '%s\n' "$plist" | /usr/bin/grep -E 'CFBundle(URLTypes|DocumentTypes)|N
 fi
 for source in Sources/*.swift; do
     [ -r "$source" ] && [ -f "$source" ] && [ ! -L "$source" ] || exit 1
+    # Only the main application, via the small reviewed ServiceManagement adapter.
+    # Review the call sites too. No helper, agent, daemon or startup registration.
+    if [ "$source" = Sources/SystemLogin.swift ]; then
+        hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+        [ "$hash" = "56a3176cc55dc0e9089995c9ccbb1cf743b3fd6d317582e2f39f6f6e1d9ad6ca" ] || exit 1
+    elif /usr/bin/grep -Eq 'ServiceManagement|SMAppService|SMLoginItem|SMJob|LSSharedFileList|[.](un)?register[[:space:]]*\(' "$source"; then
+        exit 1
+    fi
+    routes=$(/usr/bin/grep -E 'changeLogin|[.]apply\(|[.]openSettings\(|[.]change\(|try change\(' "$source" || :)
+    case "$source" in
+        Sources/Login.swift)
+            routes=$(printf '%s\n' "$routes" | /usr/bin/grep -Fvx \
+                -e '        do { try change(enabled) } catch { failed = true }' || :) ;;
+        Sources/ReviewPanel.swift)
+            routes=$(printf '%s\n' "$routes" | /usr/bin/grep -Fvx \
+                -e '        button("Login Items…",21,114,141) { [weak self] in self?.login.openSettings() }' \
+                -e '            self.changeLogin(false)' \
+                -e '        changeLogin(sender.state == .on)' \
+                -e '    private func changeLogin(_ enabled: Bool) {' \
+                -e '        let result = login.apply(enabled,from:displayedLogin)' || :) ;;
+    esac
+    [ -z "$routes" ] || exit 1
     # Allow exactly one small, write-only clipboard adapter and its explicit UI path.
     # Recheck plain text, currentHostOnly and lack of reads before updating this hash.
     if [ "$source" = Sources/JournalClipboard.swift ]; then
@@ -66,7 +89,7 @@ for source in Sources/*.swift; do
     fi
 done
 imports=$(/usr/bin/grep -hE '^[[:space:]]*import ' Sources/*.swift)
-if printf '%s\n' "$imports" | /usr/bin/grep -vEx 'import (AppKit|CryptoKit|Foundation|Darwin|SystemConfiguration|Security|CoreAudio)'; then
+if printf '%s\n' "$imports" | /usr/bin/grep -vEx 'import (AppKit|CryptoKit|Foundation|Darwin|SystemConfiguration|Security|CoreAudio|ServiceManagement)'; then
     echo "Review new dependencies." >&2
     exit 1
 fi

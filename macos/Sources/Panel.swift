@@ -90,6 +90,10 @@ final class EMIView: NSViewController {
     var cancelCheck: ()->Void = {}
     var saveChoices: (Choices)->Void = {_ in}
     var openPermissions: ()->Void = {}
+    var login = LoginControl()
+    private var monitorTitle = Monitoring.State.waiting.title {
+        didSet { reviewSheet?.monitorTitle = monitorTitle }
+    }
     private func syncTools() {
         inspect.isHidden = !choices.shows(.links)
         checkMac.frame.origin.x = inspect.isHidden ? 182 : 69
@@ -125,6 +129,8 @@ final class EMIView: NSViewController {
         sheet.onClose = { [weak self] in self?.dismissCheck() }
         sheet.onSettings = { [weak self] value in self?.choices = value; self?.saveChoices(value) }
         sheet.onPermissions = openPermissions
+        sheet.login = login
+        sheet.monitorTitle = monitorTitle
         sheet.request = requestCheck
         sheet.cancel = cancelCheck
         reviewSheet = sheet
@@ -314,10 +320,22 @@ final class EMIView: NSViewController {
         action.title = expanded ? "Hide details" : "Session details"
         resize()
     }
-    func display(_ snap:Snapshot, _ stamp:Date, _ session:Session, _ started:Date) {
-        _ = view
+    func awaitFirstCheck(_ health: Monitoring.State) {
+        monitorTitle = health.title
         guard linkSheet == nil, reviewSheet == nil else { return }
-        let mode = session.signal
+        _ = view
+        let delayed = health == .delayed
+        headline.stringValue = delayed ? "No check received" : "Starting monitoring…"
+        hint.stringValue = delayed ? "If this persists, quit and reopen EMI." : health.title
+        for field in values { field.stringValue = delayed ? "No result" : "Waiting" }
+        checked.stringValue = delayed ? "Check delayed" : "Waiting…"
+    }
+    func display(_ snap:Snapshot, _ stamp:Date, _ session:Session, _ started:Date,
+                 health: Monitoring.State = .active) {
+        _ = view
+        monitorTitle = health.title + " · " + timeOnly.string(from:stamp)
+        guard linkSheet == nil, reviewSheet == nil else { return }
+        let mode = health.signal(session.signal)
         let color:NSColor
         switch mode {
         case .normal: color = .labelColor
@@ -330,11 +348,24 @@ final class EMIView: NSViewController {
         headline.textColor = color
         switch mode {
         case .normal: headline.stringValue = session.log.isEmpty ? "No changes observed" : "No pending changes"
-        case .limited: headline.stringValue = "Partial coverage"
+        case .limited:
+            switch health {
+            case .delayed: headline.stringValue = "Checks delayed"
+            case .unavailable: headline.stringValue = "Monitoring unavailable"
+            case .waiting, .verifying: headline.stringValue = "Starting monitoring…"
+            default: headline.stringValue = "Partial coverage"
+            }
         case .attention: headline.stringValue = session.unread == 1 ? "1 alert to review" : "\(session.unread) alerts to review"
         case .critical: headline.stringValue = snap.readable == 0 ? "Monitoring unavailable" : "Check file permissions"
         }
-        hint.stringValue = "\(snap.readable) of 4 sources  ·  Since \(timeOnly.string(from:started))"
+        switch health {
+        case .waiting: hint.stringValue = "Waiting for a check after wake"
+        case .delayed: hint.stringValue = "No recent background check"
+        case .verifying(let count): hint.stringValue = "\(count)/4 sources · Waiting for next check"
+        case .active: hint.stringValue = "Monitoring · 4/4 · Since \(timeOnly.string(from:started))"
+        default: hint.stringValue = "\(health.title) · Since \(timeOnly.string(from:started))"
+        }
+        hint.toolTip = health == .delayed ? "Last results shown. If this persists, quit and reopen EMI." : nil
         for i in labels.indices {
             let hasData: Bool
             var value = "Unavailable"
@@ -352,7 +383,7 @@ final class EMIView: NSViewController {
             values[i].stringValue = value
             values[i].textColor = danger ? .systemRed : modified ? caution : muted
         }
-        checked.stringValue = "Checked " + timeOnly.string(from:stamp)
+        checked.stringValue = (health == .delayed || health == .waiting ? "Last result " : "Checked ") + timeOnly.string(from:stamp)
         var stats = rusage()
         if getrusage(RUSAGE_SELF,&stats) == 0 {
             let cpu = Double(stats.ru_utime.tv_sec+stats.ru_stime.tv_sec) +

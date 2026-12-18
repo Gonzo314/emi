@@ -6,6 +6,14 @@ final class ReviewPanel: NSView {
     var onClose: () -> Void = {}
     var onSettings: (Choices) -> Void = { _ in }
     var onPermissions: () -> Void = {}
+    var login = LoginControl()
+    private var displayedLogin = LoginStatus.unknown
+    private weak var loginSwitch: NSSwitch?
+    private weak var loginStatus: NSTextField?
+    private weak var loginHint: NSTextField?
+    private weak var removeRequest: NSButton?
+    private weak var monitor: NSTextField?
+    var monitorTitle = "" { didSet { monitor?.stringValue = monitorTitle } }
     var request: (ReviewPage, @escaping (ReviewResult) -> Void) -> Void = { _,_ in }
     var cancel: () -> Void = {}
     private(set) var choices = Choices()
@@ -32,6 +40,8 @@ final class ReviewPanel: NSView {
     }
     private func reset() {
         generation &+= 1
+        loginSwitch = nil
+        monitor = nil
         cancel()
         resultText?.string = ""
         resultText = nil
@@ -57,7 +67,10 @@ final class ReviewPanel: NSView {
         b.action = #selector(tap(_:))
         addSubview(b)
     }
-    @objc private func tap(_ sender: NSButton) { routes[sender.tag]?() }
+    @objc private func tap(_ sender: NSButton) {
+        guard sender.superview === self, !sender.isHidden, sender.isEnabled else { return }
+        routes[sender.tag]?()
+    }
     private func button(_ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ action: @escaping () -> Void) {
         let b = NSButton(title:title,target:nil,action:nil)
         b.frame = NSRect(x:x,y:y,width:w,height:34)
@@ -121,19 +134,67 @@ final class ReviewPanel: NSView {
         onSettings(choices)
     }
     private func settings() {
-        caption(self,"Show only the tools you use",19,62,330,15,.semibold)
-        caption(self,"Off hides the tool and stops new checks.",19,86,330,12,.regular,muted)
-        for (i,t) in Tool.allCases.enumerated() {
-            row(t.rawValue,t.description,t.symbol,at:120+CGFloat(i)*65,tool:t)
+        let box = TintCard(frame:NSRect(x:16,y:54,width:336,height:102))
+        box.fill = accent
+        addSubview(box)
+        caption(box,"Open at Login",12,10,113,14,.semibold)
+        loginStatus = caption(box,"",129,12,149,11.5,.medium)
+        loginHint = caption(box,"",12,37,313,12,.regular,muted)
+        let control = NSSwitch(frame:NSRect(x:302,y:62,width:42,height:27))
+        control.target = self
+        control.action = #selector(toggleLogin(_:))
+        control.identifier = .init("Open at Login")
+        addSubview(control)
+        loginSwitch = control
+        button("Login Items…",21,114,141) { [weak self] in self?.login.openSettings() }
+        let remove = NSButton(title:"Remove request",target:nil,action:nil)
+        remove.frame = NSRect(x:174,y:114,width:172,height:34)
+        wire(remove) { [weak self] in
+            guard let self, self.displayedLogin == .approval else { return }
+            self.changeLogin(false)
         }
-        caption(self,"Startup and proxy checks stay on until you quit.",19,390,330,12,.regular,muted)
-        caption(self,"Manage a saved reference in Mac memory.",19,410,330,12,.regular,muted)
-        button("Reset tool choices",90,457,188) { [weak self] in
+        removeRequest = remove
+        refreshLogin()
+        caption(self,"Optional tools",19,169,152,14,.semibold)
+        button("Reset tool choices",179,162,177) { [weak self] in
             guard let self else { return }
             self.choices = Choices()
             self.onSettings(self.choices)
             self.show(.settings)
         }
+        for (i,t) in Tool.allCases.enumerated() {
+            row(t.rawValue,t.description,t.symbol,at:200+CGFloat(i)*63,tool:t)
+        }
+        monitor = caption(self,monitorTitle,19,458,330,12,.medium)
+        caption(self,"Quit EMI ends this session only.",19,479,330,11.5,.regular,muted)
+    }
+    func refreshLogin() {
+        guard page == .settings, loginSwitch != nil else { return }
+        displayLogin(login.read())
+    }
+    private func displayLogin(_ status: LoginStatus, message: String? = nil) {
+        displayedLogin = status
+        loginSwitch?.isEnabled = status == .enabled || status == .off
+        loginSwitch?.state = status == .enabled ? .on : .off
+        loginSwitch?.isHidden = status == .missing || status == .unknown
+        loginSwitch?.setAccessibilityLabel("Open at Login. " + status.title)
+        loginSwitch?.toolTip = message ?? status.explanation
+        loginStatus?.stringValue = status.title
+        loginHint?.stringValue = message ?? status.explanation
+        removeRequest?.isHidden = status != .approval
+    }
+    @objc private func toggleLogin(_ sender: NSSwitch) {
+        guard sender === loginSwitch, sender.isEnabled else { return }
+        changeLogin(sender.state == .on)
+    }
+    private func changeLogin(_ enabled: Bool) {
+        guard page == .settings, let control = loginSwitch else { return }
+        control.isEnabled = false
+        removeRequest?.isEnabled = false
+        let result = login.apply(enabled,from:displayedLogin)
+        guard control === loginSwitch else { return }
+        removeRequest?.isEnabled = true
+        displayLogin(result.status,message:result.message)
     }
 
     private func overview(_ report: ReviewResult) {

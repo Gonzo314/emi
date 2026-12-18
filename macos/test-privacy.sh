@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 /bin/sh check-privacy.sh
 d=$(mktemp -d "$PWD/build-privacy-XXXXXXXX")
-trap 'rm -f "$d/Sources/Fixture.swift" "$d/Sources/JournalClipboard.swift" "$d/Info.plist" "$d/check-privacy.sh"; rmdir "$d/Sources" "$d"' EXIT
+trap 'rm -f "$d/Sources/Fixture.swift" "$d/Sources/JournalClipboard.swift" "$d/Sources/SystemLogin.swift" "$d/Info.plist" "$d/check-privacy.sh"; rmdir "$d/Sources" "$d"' EXIT
 cp Info.plist check-privacy.sh "$d"
 mkdir "$d/Sources"
 expect_rejection() {
@@ -17,7 +17,15 @@ for line in 'import Network' 'URLSession.shared' 'NSAppleScript' 'NSPasteboard.g
     printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
     expect_rejection
 done
+for line in 'import ServiceManagement' 'SMAppService.mainApp.register()' 'SMLoginItemSetEnabled(' 'login.apply(true,from:.off)' 'login.change(true)' 'login.openSettings()' 'changeLogin(true)'; do
+    printf 'import Foundation\n%s\n' "$line" > "$d/Sources/Fixture.swift"
+    expect_rejection
+done
 printf 'import Foundation\n' > "$d/Sources/Fixture.swift"
+cp Sources/SystemLogin.swift "$d/Sources/"
+printf '\ntry SMAppService.mainApp.register()\n' >> "$d/Sources/SystemLogin.swift"
+expect_rejection
+cp Sources/SystemLogin.swift "$d/Sources/"
 sed 's/\.currentHostOnly/[]/' Sources/JournalClipboard.swift > "$d/Sources/JournalClipboard.swift"
 expect_rejection
 cp Sources/JournalClipboard.swift "$d/Sources/"
@@ -27,4 +35,4 @@ cp Sources/JournalClipboard.swift "$d/Sources/"
 /bin/sh "$d/check-privacy.sh"
 /usr/bin/plutil -insert NSMicrophoneUsageDescription -string Fixture "$d/Info.plist"
 expect_rejection
-echo "23 negative privacy fixtures rejected."
+echo "31 negative privacy fixtures rejected."

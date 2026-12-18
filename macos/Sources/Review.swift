@@ -114,9 +114,11 @@ enum LocalAudit {
             "Access\nNo administrator or Full Disk Access request. I receive outside-click signals only while the panel is open. I never capture audio, read your messages or monitor typing.",
             "My records\n\(count) of 24 events in memory. I remember up to eight proxy fingerprints and compare process name fingerprints between manual network checks. Turning Network off clears its comparison. Quit clears the session. Link results and optional reports clear on close. Settings store only your tool choices.",
             saved ? "Mac memory\nA local reference is present or needs review. One encrypted set of fingerprints in Application Support, with a key in Keychain. No address or event history is saved." : "Mac memory\nNo saved reference found. You can save one explicitly in Mac memory.",
-            "Remove EMI\nIn Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices in Settings. Quit EMI from the menu, then move EMI.app to the Trash. No helper or login item is installed.",
+            "Open at Login\nOnly you can request a login item in Settings. macOS stores that choice for this build. No helper is installed. Quit stops this session. To stop future starts, turn off Open at Login or remove a pending request. Reset tool choices does not affect login.",
+            "Monitoring\nA periodic check confirms monitoring. If checks are delayed, the panel shows the last results. If the time stays unchanged, quit and reopen EMI. Changes during a gap may be missed.",
+            "Remove EMI\nTurn off Open at Login first and check Login Items. In Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices in Settings. Quit EMI from the menu, then move EMI.app to the Trash.",
             "Copy log\nOnly when you click Copy log, I put the displayed events and explanations on this Mac’s clipboard as plain text. File names may be personal. Other apps can keep a copy. Copying leaves alerts unchanged.",
-            "Review my code\nSee EMI-2.8-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
+            "Review my code\nSee EMI-2.9-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
         ].joined(separator: "\n\n")
     }
 }

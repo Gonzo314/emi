@@ -24,7 +24,8 @@ enum LegacyEMI {
         Identity("local.emi.development",6,"ceea811abb366a2844f382acb4a49b5a7d144cf7"),
         Identity("local.emi.development",7,"c9193aa8b51e50ba7283d8a5f6908d4bc398905f"),
         Identity("local.emi.development",8,"ff73109161aa604e26bdc42b339d6983dead0b8b"),
-        Identity("local.emi.development.b9",9,"c8664b12f5de1bd77c895cebb8fc49bab2199118")
+        Identity("local.emi.development.b9",9,"c8664b12f5de1bd77c895cebb8fc49bab2199118"),
+        Identity("local.emi.development.b10",10,"4dc0dce75a8e197aff34ab33e478a917d548a5c5")
     ]
     static let identifiers = Set(known.map(\.id))
 
@@ -100,7 +101,9 @@ final class InstanceLock {
 enum Handoff {
     enum Step: Equatable { case start, leave, wait, checkOlder, warn }
     static func step(_ lock: InstanceLock.Result, prior: Bool, replacingOwner: Bool,
-                     timeout: Bool, waitingForExit: Bool) -> Step {
+                     timeout: Bool, waitingForExit: Bool, quietStart: Bool = false) -> Step {
+        // Login must not displace a live session, lose its journal or show a dialog.
+        if quietStart && (lock != .held || prior || waitingForExit) { return .leave }
         if lock == .unavailable { return .warn }
         if waitingForExit { return timeout ? .warn : .wait }
         if lock == .busy && !replacingOwner { return timeout ? .leave : .wait }
@@ -122,7 +125,9 @@ final class InstanceCoordinator {
     private var deadline: TimeInterval = 0
     private let build = Int(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "") ?? 0
 
-    func launch(_ start: @escaping () -> Void) {
+    private var quiet = true
+    func launch(quiet: Bool, _ start: @escaping () -> Void) {
+        self.quiet = quiet
         begin = start
         guard build > 0 else { stopWithExplanation(); return }
         // didLaunchApplicationNotification omits menu-bar agents. KVO covers
@@ -160,7 +165,8 @@ final class InstanceCoordinator {
         // From build 9 onward an older, cooperating holder may itself have
         // the lock. Never ask a sibling of the same or a newer build to quit.
         let owner = prior.contains { ($0.bundleIdentifier ?? "").hasPrefix("local.emi.development.b") }
-        switch Handoff.step(held,prior:!prior.isEmpty,replacingOwner:owner,timeout:now>=deadline,waitingForExit:!waiting.isEmpty) {
+        switch Handoff.step(held,prior:!prior.isEmpty,replacingOwner:owner,timeout:now>=deadline,
+                            waitingForExit:!waiting.isEmpty,quietStart:quiet && !running) {
         case .leave:
             ended = true
             NSApp.terminate(nil)
@@ -213,6 +219,10 @@ final class InstanceCoordinator {
         waiting.removeAll()
         deadline = 0
         if !running { ended = true; observation = nil }
+        if quiet || !NSApp.isActive {
+            if !running { NSApp.terminate(nil) }
+            return
+        }
         let alert = NSAlert()
         alert.messageText = running ? "Another copy may still be open" : "EMI couldn’t start a single session"
         alert.informativeText = "Check the version in the ••• menu. Quit the previous copy normally, then open the version you want. EMI won’t force another app to quit."

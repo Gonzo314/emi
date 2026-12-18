@@ -12,7 +12,7 @@ final class Watcher {
     private var clock: DispatchSourceTimer?
     private var pending = false
     private var tracker = Tracker()
-    private var deliver: ((Snapshot, [Change], Date) -> Void)?
+    private var deliver: ((Snapshot, [Change], Date, CheckTiming) -> Void)?
     private let paths: [Location]
     private let snapshot: () -> Snapshot
 
@@ -20,14 +20,14 @@ final class Watcher {
         self.paths = paths
         self.snapshot = get
     }
-    func start(onChange: @escaping (Snapshot, [Change], Date) -> Void) {
+    func start(onChange: @escaping (Snapshot, [Change], Date, CheckTiming) -> Void) {
         queue.async { [self] in
             guard self.clock == nil else { return }
             self.deliver = onChange
             if self === Watcher.shared { self.subscribeToProxy() }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + .seconds(5), repeating: .seconds(5), leeway: .milliseconds(500))
-            timer.setEventHandler { [weak self] in self?.check() }
+            timer.setEventHandler { [weak self] in self?.check(periodic:true) }
             self.clock = timer
             timer.resume()
             self.check()
@@ -67,14 +67,15 @@ final class Watcher {
         sources[i] = source
         source.resume()
     }
-    private func check() {
+    private func check(periodic: Bool = false) {
         autoreleasepool {
+            let timing = CheckTiming(periodic:periodic,uptime:ProcessInfo.processInfo.systemUptime)
             for i in paths.indices where sources[i] == nil { attach(i) }
             let snap = snapshot()
             let updates = tracker.take(snap)
             let stamp = Date()
             let handler = deliver
-            DispatchQueue.main.async { handler?(snap, updates, stamp) }
+            DispatchQueue.main.async { handler?(snap, updates, stamp, timing) }
         }
     }
 }

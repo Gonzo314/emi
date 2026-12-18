@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Darwin
 
 // Only use a temporary directory and copies of this CLI test. No EMI app,
@@ -53,14 +53,15 @@ let after = try Data(contentsOf:alias)
 check(after == Data("example".utf8),"unrelated data unmodified")
 
 for item in LegacyEMI.known {
-    check(LegacyEMI.canReplace(item,expected:item.id,build:10),"archived version")
+    check(LegacyEMI.canReplace(item,expected:item.id,build:11),"archived version")
     check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build),"never quit same build")
     check(!LegacyEMI.canReplace(item,expected:item.id,build:item.build-1),"never downgrade")
-    check(!LegacyEMI.canReplace(item,expected:"org.example",build:10),"wrong ID")
+    check(!LegacyEMI.canReplace(item,expected:"org.example",build:11),"wrong ID")
     let wrong = LegacyEMI.Identity(item.id,item.build,String(repeating:"0",count:40))
-    check(!LegacyEMI.canReplace(wrong,expected:item.id,build:10),"different signature")
+    check(!LegacyEMI.canReplace(wrong,expected:item.id,build:11),"different signature")
 }
-check(!LegacyEMI.canReplace(nil,expected:"local.emi.development",build:10),"failure is not a match")
+check(!LegacyEMI.canReplace(nil,expected:"local.emi.development",build:11),"failure is not a match")
+check(LegacyEMI.known.contains { $0.id == "local.emi.development.b10" && $0.build == 10 },"2.8 upgrade")
 check(!LegacyEMI.sameUser(getpid()),"never target self")
 check(!LegacyEMI.sameUser(-1),"invalid PID")
 func step(_ lock: InstanceLock.Result,_ prior: Bool = false,_ owner: Bool = false,
@@ -80,6 +81,43 @@ for state in [InstanceLock.Result.held,.busy,.unavailable] {
     for prior in [true,false] { for owner in [true,false] { for timeout in [true,false] { for waiting in [true,false] {
         let start = step(state,prior,owner,timeout:timeout,waiting:waiting) == .start
         check(!start || (state == .held && !prior && !waiting),"invariant across all states")
+        let quiet = Handoff.step(state,prior:prior,replacingOwner:owner,timeout:timeout,waitingForExit:waiting,quietStart:true)
+        check(quiet == (state == .held && !prior && !waiting ? .start : .leave),"quiet launch never warns or replaces")
     }}}}
 }
 print("Single session:",checks,"checks passed, including independent process contention.")
+
+// Local descriptors only. No sending or receiving Apple events.
+let handoffChecks = checks
+check(LaunchIntent.classify(nil,reopen:false) == .quiet,"unknown launch")
+for again in [false,true] {
+    func event() -> NSAppleEventDescriptor {
+        NSAppleEventDescriptor(eventClass:kCoreEventClass,eventID:again ? kAEReopenApplication : kAEOpenApplication,
+            targetDescriptor:nil,returnID:Int16(kAutoGenerateReturnID),transactionID:Int32(kAnyTransactionID))
+    }
+    func quiet(_ e: NSAppleEventDescriptor) -> Bool { LaunchIntent.classify(e,reopen:again) == .quiet }
+    check(!quiet(event()),"ordinary open or reopen")
+    check(LaunchIntent.classify(event(),reopen:!again) == .quiet,"unexpected event")
+    for key in [keyAELaunchedAsLogInItem,keyAELaunchedAsServiceItem] {
+        let login = event()
+        login.setParam(NSAppleEventDescriptor(enumCode:key),forKeyword:keyAEPropData)
+        check(quiet(login),"login enum")
+        let direct = event()
+        direct.setParam(NSAppleEventDescriptor(boolean:true),forKeyword:key)
+        check(quiet(direct),"direct marker")
+        let nested = event()
+        let properties = NSAppleEventDescriptor.record()
+        properties.setDescriptor(NSAppleEventDescriptor(boolean:true),forKeyword:key)
+        nested.setParam(properties,forKeyword:keyAEPropData)
+        check(quiet(nested),"nested marker")
+    }
+    let restored = event()
+    restored.setParam(NSAppleEventDescriptor(enumCode:kAEYes),forKeyword:keyAERestoreAppState)
+    check(quiet(restored),"state restoration")
+    restored.setParam(NSAppleEventDescriptor(enumCode:kAENo),forKeyword:keyAERestoreAppState)
+    check(!quiet(restored),"no restoration")
+    let hidden = event()
+    hidden.setParam(NSAppleEventDescriptor(boolean:false),forKeyword:0x61617064)
+    check(quiet(hidden),"no activation expected")
+}
+print("Launch classification:", checks - handoffChecks,"synthetic checks passed.")

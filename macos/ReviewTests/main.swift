@@ -55,7 +55,7 @@ controller.requestCheck = { page, reply in
     case .tool(.resources):
         late = reply
     case .tool(.privacy): reply(ReviewResult("Who can access my data?","Sample","Example only"))
-    case .about: reply(ReviewResult("EMI 2.8","Sample",about))
+    case .about: reply(ReviewResult("EMI 2.9","Sample",about))
     default: reply(ReviewResult("Local data","Only here","Example entry\nSample line"))
     }
 }
@@ -78,7 +78,7 @@ sheet.show(.tool(.resources))
 sheet.show(.settings)
 late?(ReviewResult("Stale","Stale","Private"))
 check(field(sheet) == nil && !label(sheet,"Stale"),"stale response discarded")
-let switches = sheet.subviews.compactMap { $0 as? NSSwitch }
+let switches = sheet.subviews.compactMap { $0 as? NSSwitch }.filter { $0.identifier?.rawValue != "Open at Login" }
 check(switches.count == 4,"four choices")
 for s in switches {
     s.state = .off
@@ -123,3 +123,133 @@ controller.showLink()
 check(controller.linkSheet != nil,"link restored")
 controller.dismissLink()
 print("Local review and settings:",count,"synthetic checks passed.")
+
+// No ServiceManagement adapter is linked into this suite.
+let priorCount = count
+enum Rejection: Error { case denied }
+var systemState = LoginStatus.off
+var writes = [Bool]()
+var reads = 0
+var navigations = 0
+var reject = false
+var pending = false
+var unchanged = false
+let preferences = EMIView()
+preferences.login = LoginControl(read:{ reads += 1; return systemState },change:{ value in
+    writes.append(value)
+    if reject { throw Rejection.denied }
+    if !unchanged { systemState = value ? (pending ? .approval : .enabled) : .off }
+},openSettings:{ navigations += 1 })
+_ = preferences.view
+preferences.resize = { preferences.view.setFrameSize(preferences.desiredSize) }
+preferences.awaitFirstCheck(.waiting)
+check(label(preferences.view,"Waiting for first check"),"starting")
+preferences.awaitFirstCheck(.delayed)
+check(label(preferences.view,"No check received"),"first sample failed")
+check(reads == 0 && writes.isEmpty && navigations == 0,"idle never touches login service")
+preferences.showCheck(.settings)
+let settings = preferences.reviewSheet!
+func control() -> NSSwitch {
+    settings.subviews.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "Open at Login" }!
+}
+func flip(_ on: Bool) {
+    let b = control()
+    b.state = on ? .on : .off
+    check(b.sendAction(b.action,to:b.target),"explicit choice")
+}
+func allFit(_ view: NSView) -> Bool {
+    for label in tree(view).compactMap({$0 as? NSTextField}) where !label.isHiddenOrHasHiddenAncestor {
+        if label.intrinsicContentSize.width > label.frame.width + 1 {
+            print("Clipped label:",label.stringValue,label.intrinsicContentSize.width,label.frame.width)
+            return false
+        }
+    }
+    return true
+}
+check(label(settings,"Off") && reads == 1 && writes.isEmpty,"read on demand")
+flip(true)
+check(writes == [true] && control().state == .on && reads == 3 && label(settings,"On"),"system confirms")
+let staleSwitch = control()
+click(settings,"Reset tool choices")
+check(writes == [true] && control().state == .on,"reset never unregisters")
+staleSwitch.state = .off
+_ = staleSwitch.sendAction(staleSwitch.action,to:staleSwitch.target)
+check(writes == [true],"old controls inert")
+reject = true
+flip(false)
+check(control().state == .on && label(settings,"Change failed. Check Login Items."),"failed removal")
+reject = false
+flip(false)
+check(writes == [true,false,false] && control().state == .off,"disable confirmed")
+unchanged = true
+flip(true)
+check(control().state == .off && label(settings,"Change unconfirmed. Check Login Items."),"no optimistic success")
+unchanged = false
+reject = true
+flip(true)
+check(control().state == .off && label(settings,"Change failed. Check Login Items."),"registration failure")
+reject = false
+pending = true
+flip(true)
+check(label(settings,"Off · Needs approval") && !control().isEnabled && control().state == .off,"pending is off")
+let pendingWrites = writes
+flip(true)
+check(writes == pendingWrites && navigations == 0,"no workaround")
+click(settings,"Login Items…")
+check(navigations == 1 && writes == pendingWrites,"simulated navigation only")
+click(settings,"Remove request")
+check(writes == pendingWrites + [false] && systemState == .off && control().isEnabled,"cancel pending")
+let confirmedWrites = writes
+systemState = .enabled
+flip(true)
+check(writes == confirmedWrites && control().state == .on,"external change before click")
+for status in LoginStatus.allCases {
+    systemState = status
+    settings.refreshLogin()
+    check(label(settings,status.title) && allFit(settings),"system state and layout: \(status)")
+    check(control().isHidden == (status == .unknown || status == .missing),"unavailable is not off")
+    check(control().isEnabled == (status == .off || status == .enabled),"authorised paths")
+}
+let lastReads = reads
+preferences.display(stable,now,session,now,health:.delayed)
+check(tree(settings).compactMap { $0 as? NSTextField }.contains { $0.stringValue.hasPrefix("No recent background check") },"live status in Settings")
+preferences.dismissCheck()
+settings.refreshLogin()
+check(reads == lastReads && writes == confirmedWrites && navigations == 1,"no automatic changes or polling")
+print("Login settings:",count - priorCount,"isolated checks passed.")
+
+let startCount = count
+var pulse = Monitoring(start:20)
+func sample(_ time: Double,_ n: Int,_ timer: Bool) {
+    pulse.record(CheckTiming(periodic:timer,uptime:time),readable:n)
+}
+check(pulse.state(at:20) == .waiting && pulse.state(at:35) == .delayed,"no delivery")
+sample(21,4,false)
+check(pulse.state(at:21) == .verifying(4),"baseline insufficient")
+sample(24,4,false)
+check(pulse.state(at:24) == .verifying(4),"manual refresh insufficient")
+sample(25,4,true)
+check(pulse.state(at:25) == .active,"actual timer callback")
+sample(30,2,true)
+check(pulse.state(at:30) == .partial(2),"limited")
+sample(31,0,false)
+check(pulse.state(at:31) == .unavailable,"no sources")
+sample(44,4,false)
+check(pulse.state(at:45) == .delayed,"manual results cannot hide a stalled timer")
+sample(46,4,true)
+check(pulse.state(at:61) == .delayed,"delayed main queue cannot fake a fresh sample")
+pulse = Monitoring(start:70)
+sample(69,4,true)
+check(pulse.state(at:71) == .waiting,"pre-wake results cannot certify recovery")
+sample(72,3,false)
+check(pulse.state(at:73) == .verifying(3),"wake refresh")
+sample(75,4,true)
+check(pulse.state(at:75) == .active,"recovered")
+for state in [Monitoring.State.waiting,.verifying(4),.active,.partial(3),.unavailable,.delayed] {
+    check(state.signal(.critical) == .critical && state.signal(.attention) == .attention,"keep warnings")
+    check((state.signal(.normal) == .normal) == (state == .active),"no premature all clear")
+    preferences.display(stable,now,Session(),now,health:state)
+    check(allFit(preferences.view),"health text fits \(state)")
+}
+check(label(preferences.view,"Checks delayed"),"stale badge")
+print("Background monitoring:",count - startCount,"synthetic checks passed.")

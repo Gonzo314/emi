@@ -15,12 +15,12 @@ xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/M
 ./test-core
 xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift StatusTests/main.swift -o test-status
 ./test-status
-xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Watcher.swift Events/main.swift -o test-events
+xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift Sources/Monitoring.swift Sources/Watcher.swift Events/main.swift -o test-events
 ./test-events
 xcrun swiftc -swift-version 5 -O -module-cache-path "$PWD/swift-cache" Sources/Interaction.swift InteractionTests/main.swift -o test-interaction
 ./test-interaction
 for suite in PanelTests ReviewTests; do
-    xcrun swiftc -swift-version 5 -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift Sources/Review.swift Sources/ReviewPanel.swift Sources/Panel.swift Sources/JournalClipboard.swift Sources/LinkReview.swift Sources/Artwork.swift "$suite/main.swift" -o "test-$suite"
+    xcrun swiftc -swift-version 5 -module-cache-path "$PWD/swift-cache" Sources/Monitor.swift Sources/Status.swift Sources/Monitoring.swift Sources/Login.swift Sources/Review.swift Sources/ReviewPanel.swift Sources/Panel.swift Sources/JournalClipboard.swift Sources/LinkReview.swift Sources/Artwork.swift "$suite/main.swift" -o "test-$suite"
     "./test-$suite"
 done
 run_suite() {
@@ -29,7 +29,7 @@ run_suite() {
     "./test-$name"
 }
 run_suite MemoryTests Sources/Monitor.swift Sources/Memory.swift
-run_suite InstanceTests Sources/Instance.swift
+run_suite InstanceTests Sources/Instance.swift Sources/Launch.swift
 run_suite ResourceTests Sources/Resources.swift
 run_suite NetworkTests Sources/NetworkReview.swift
 run_suite PrivacyTests Sources/Monitor.swift Sources/Privacy.swift
