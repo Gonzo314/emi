@@ -4,7 +4,9 @@
 
 **2.11 · Build 16 · Source and tests · Apple Silicon · macOS 14 or later**
 
-[Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh) · [Build 16 checks](docs/EMI-2.11-Checks.md)
+[Download 2.11 source ZIP](https://github.com/Gonzo314/emi/archive/93063dd7acf088066fc2265d644eb3c10eedc328.zip) · [Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh) · [Build 16 checks](docs/EMI-2.11-Checks.md)
+
+**Руководство на русском языке** · [Скачать PDF](https://github.com/Gonzo314/emi/raw/refs/heads/main/docs/EMI-2.11-Guide.pdf) · [Читать на GitHub](docs/EMI-2.11-Guide.md)
 
 ## What changed in 2.11
 
