@@ -16,6 +16,8 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: FloatingPanel?
     private var body: EMIView?
     private var session = Session()
+    private lazy var startup = StartupQueue()
+    private var deferredMotion = Set<Int>()
     private let instance = InstanceCoordinator()
     private var requestedPanel = false
     private var monitoring = Monitoring(start:ProcessInfo.processInfo.systemUptime)
@@ -91,6 +93,17 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.awaitChecks()
             Watcher.shared.refresh()
         }
+        startup.deliver = { [weak self] job, result in
+            guard let self, self.checks.choices.publishers else { return }
+            let deferred = self.deferredMotion.remove(job.id) != nil
+            let before = self.session.unread
+            let c = job.candidate
+            let current = self.data?.0.tables[c.area]?[c.name]
+            if self.session.finish(job,current == c.entry ? result : .changed) {
+                if deferred && self.session.unread == before { self.updateItem(newEvent:true) }
+                self.render()
+            }
+        }
         Watcher.shared.start { [weak self] snapshot, updates, time, timing in
             guard let self else { return }
             self.monitoring.record(timing,readable:snapshot.readable)
@@ -105,8 +118,26 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
             self.data = (snapshot,time)
-            let fresh = self.session.accept(snapshot,updates,time)
-            self.updateItem(newEvent:fresh)
+            let before = self.session.unread
+            let fresh: Bool
+            var admitted: StartupJob?
+            if self.checks.choices.publishers && !updates.isEmpty {
+                let queue = self.startup
+                fresh = self.session.accept(snapshot,updates,time,uptime:timing.uptime) { job in
+                    guard queue.enqueue(job) else { return false }
+                    admitted = job
+                    return true
+                }
+            } else {
+                fresh = self.session.accept(snapshot,updates,time,uptime:timing.uptime)
+            }
+            var animate = fresh
+            if let job = admitted, self.session.unread == before + 1,
+               self.session.signal != .critical, self.session.mightJoin(job) {
+                self.deferredMotion.insert(job.id)
+                animate = false
+            }
+            self.updateItem(newEvent:animate)
             self.render()
         }
         if requestedPanel {
@@ -181,8 +212,22 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.checks.request(page,session:self.session,completion:reply)
         }
         vc.cancelCheck = { [weak self] in self?.checks.cancel() }
-        vc.saveChoices = { [weak self] in self?.checks.update($0) }
+        vc.saveChoices = { [weak self] selection in
+            guard let self else { return }
+            if self.checks.choices.publishers && !selection.publishers {
+                self.startup.cancel()
+                self.deferredMotion.removeAll()
+                self.session.cancelChecks()
+            }
+            self.checks.update(selection)
+        }
         vc.openPermissions = { [weak self] in self?.showPrivacySettings() }
+        vc.openSystemSettings = { [weak self] in
+            guard let self, self.checks.choices.shows(.network),
+                  let page = self.body?.reviewSheet?.page, case .firewall = page else { return }
+            let settings = URL(fileURLWithPath:"/System/Applications/System Settings.app")
+            NSWorkspace.shared.openApplication(at:settings,configuration:.init(),completionHandler:nil)
+        }
         _ = vc.view
         let panel = FloatingPanel(contentRect: NSRect(origin:.zero,size:vc.desiredSize),
               styleMask:[.borderless],backing:.buffered,defer:false)
@@ -206,6 +251,7 @@ final class EMIApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         vc.review = { [weak self] in
             guard let self else { return }
+            self.deferredMotion.removeAll()
             self.session.markReviewed()
             self.updateItem(newEvent:false)
             self.render()

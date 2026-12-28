@@ -124,16 +124,23 @@ enum NetworkReview {
         }
 
         func describe(_ sample: Sample, traffic: String, token: UUID) -> String {
-            lock.lock(); defer { lock.unlock() }
-            guard generation == token else { return "Check cancelled." }
-            guard sample.checked > 0 else {
-                last = nil
-                return "Process details unavailable. macOS may limit access.\n\n" + traffic
+            guard let sampleKey = lock.withLock({ generation == token ? key : nil }) else {
+                return "Check cancelled."
             }
             let names = Set(sample.rows.filter { !$0.peers.isEmpty }.map(\.name))
-            let tags = names.map { ($0, Data(HMAC<SHA256>.authenticationCode(for: Data($0.utf8), using: key))) }
-            let fresh = Set(tags.compactMap { last?.contains($0.1) == false ? $0.0 : nil })
-            last = Set(tags.map { $0.1 })
+            let tags = names.map { ($0, Data(HMAC<SHA256>.authenticationCode(for: Data($0.utf8), using: sampleKey))) }
+            let snapshot = Set(tags.map { $0.1 })
+            // Neither computing the tags nor formatting the report blocks Clear.
+            let previous: Set<Data>? = lock.withLock {
+                guard generation == token else { return nil }
+                defer { last = sample.checked > 0 ? snapshot : nil }
+                return last
+            }
+            guard self.token() == token else { return "Check cancelled." }
+            guard sample.checked > 0 else {
+                return "Process details unavailable. macOS may limit access.\n\n" + traffic
+            }
+            let fresh = Set(tags.compactMap { previous?.contains($0.1) == false ? $0.0 : nil })
             func rank(_ row: Row) -> Int {
                 if !row.peers.isEmpty { return fresh.contains(row.name) ? 0 : 1 }
                 return row.listeners.isEmpty ? 3 : 2

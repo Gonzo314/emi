@@ -6,7 +6,7 @@ enum Tool: String, CaseIterable {
     var description: String {
         switch self {
         case .resources: return "CPU, memory and energy by process"
-        case .network: return "TCP connections and listening apps"
+        case .network: return "Firewall, VPN and connections"
         case .privacy: return "Audio activity and app permissions"
         case .links: return "Inspect an address without opening it"
         }
@@ -23,19 +23,36 @@ enum Tool: String, CaseIterable {
 
 struct Choices {
     var hidden = Set<Tool>()
+    var publishers = true
     func shows(_ tool: Tool) -> Bool { !hidden.contains(tool) }
     var summary: String {
         let active = Tool.allCases.filter(shows).map(\.rawValue)
-        return active.isEmpty ? "All optional tools are off." : "Available on request · " + active.joined(separator: ", ")
+        return active.isEmpty ? "All on-demand tools are off." : "Available on request · " + active.joined(separator: ", ")
     }
 }
 enum ReviewPage: Equatable {
     case overview, audit, tool(Tool), memory, about, settings, loginHelp, save, forget
+    case firewall(Bool?), compareFirewall, vpn, connections
+    var networkOnly: Bool {
+        switch self {
+        case .firewall, .compareFirewall, .vpn, .connections, .tool(.network): return true
+        default: return false
+        }
+    }
+    var isSnapshot: Bool {
+        switch self {
+        case .vpn, .firewall: return true
+        default: return false
+        }
+    }
     var title: String {
         switch self {
         case .overview: return "Mac check"
         case .audit: return "Local report"
         case .tool(let tool): return tool.rawValue
+        case .firewall, .compareFirewall: return "Firewall"
+        case .vpn: return "VPN & routes"
+        case .connections: return "Connections"
         case .settings: return "Settings"
         case .loginHelp: return "Open at Login"
         case .memory: return "Mac memory"
@@ -50,11 +67,27 @@ struct ReviewResult {
     var subtitle: String
     var body: String
     var saved = false
+    var measured: Date?
     init(_ title: String, _ subtitle: String, _ body: String, saved: Bool = false) {
         self.title = title
         self.subtitle = subtitle
         self.body = body
         self.saved = saved
+    }
+
+    static func snapshot(_ title: String, _ detail: String, _ stamp: Date) -> Self {
+        let time = DateFormatter.localizedString(from:stamp,dateStyle:.none,timeStyle:.medium)
+        var result = Self(title,"Checked " + time + "  ·  This Mac only",detail)
+        result.measured = stamp
+        return result
+    }
+
+    static func unknown(_ page: ReviewPage, at stamp: Date, timeout: Bool) -> Self {
+        let reason = timeout ? "The check timed out." : "This reading has expired."
+        let detail = page == .vpn ?
+            "System profiles, IPv4, IPv6 and packets\nNo current sample. No traffic was sent to test this connection." :
+            "Filtering · No event data\nTo check the setting, open System Settings → Network → Firewall."
+        return .snapshot(page.title + " · Unknown","Data access · Unknown\n" + reason + " Check again.\n\n" + detail,stamp)
     }
 }
 
@@ -107,7 +140,8 @@ enum LocalAudit {
 
     static func about(_ choices: Choices, saved: Bool, usage: String, network: String, count: Int) -> String {
         [
-            "What I check\nThree startup folders and global proxy settings. I check on changes, after wake and about every five seconds. I look at file details, never the contents.",
+            "What I check\nThree startup folders and global proxy settings. I check on changes, after wake and about every five seconds. Routine checks use file metadata only.",
+            "Startup publishers · \(choices.publishers ? "On" : "Off")\nWhen enabled, I read small new or changed startup entries, check a direct executable’s signature offline and look for a matching installation time. I keep short results with the journal, never paths or arguments. Related entries can share one alert.",
             "Extra checks\n" + choices.summary + "\nOnly when you ask. A check already in progress may finish after you leave.",
             "My resource use\n" + usage,
             "My network use\n" + network + "\nNo upload feature or telemetry.",
@@ -117,9 +151,10 @@ enum LocalAudit {
             saved ? "Mac memory\nA local reference is present or needs review. One encrypted set of fingerprints in Application Support, with a key in Keychain. No address or event history is saved." : "Mac memory\nNo saved reference found. You can save one explicitly in Mac memory.",
             "Open at Login\nOnly you can request a login item in Settings. macOS stores that choice for this build. No helper is installed. Quit stops this session. To stop future starts, turn off Open at Login or remove a pending request. Reset tool choices does not affect login.",
             "Monitoring\nA periodic check confirms monitoring. If checks are delayed, the panel shows the last results. If the time stays unchanged, quit and reopen EMI. Changes during a gap may be missed.",
-            "Remove EMI\nTurn off Open at Login first and check Login Items. In Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices in Settings. Quit EMI from the menu, then move EMI.app to the Trash.",
+            "Remove EMI\nTurn off Open at Login first and check Login Items. In Mac memory, choose Forget and confirm to remove the reference and key. Reset tool choices keeps your Startup publishers choice. Quit EMI, then move the installed copy to the Trash.",
             "Copy log\nOnly when you click Copy log, I put the displayed events and explanations on this Mac’s clipboard as plain text. File names may be personal. Other apps can keep a copy. Copying leaves alerts unchanged.",
-            "Review my code\nSee EMI-2.9.2-Source.zip in the local folder. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
+            "Firewall and VPN\nOnly when requested. I ask Apple’s firewall tool for its setting or sample system VPN status, routes and tunnel packet counts. I send no test traffic. These checks keep no history, addresses or app names. They cannot confirm filtering or rule out leaks.",
+            "Review my code\nThe public repository is github.com/Gonzo314/emi. It includes Swift code, checks and build instructions. EMI is free, with no paid features."
         ].joined(separator: "\n\n")
     }
 }

@@ -6,6 +6,7 @@ final class ReviewPanel: NSView {
     var onClose: () -> Void = {}
     var onSettings: (Choices) -> Void = { _ in }
     var onPermissions: () -> Void = {}
+    var onSystemSettings: () -> Void = {}
     var login = LoginControl()
     private var displayedLogin = LoginStatus.unknown
     private weak var loginSwitch: NSSwitch?
@@ -22,6 +23,8 @@ final class ReviewPanel: NSView {
     private(set) var choices = Choices()
     private(set) var page = ReviewPage.overview
     private var generation = 0
+    private var deadline: DispatchWorkItem?
+    private var comparisonStarted: Date?
     private var routes: [Int: () -> Void] = [:]
     private var backToMain = false
     private var audit: ReviewResult?
@@ -44,6 +47,9 @@ final class ReviewPanel: NSView {
     }
     private func reset() {
         generation &+= 1
+        deadline?.cancel()
+        deadline = nil
+        comparisonStarted = nil
         loginSwitch = nil
         monitor = nil
         cancel()
@@ -97,6 +103,7 @@ final class ReviewPanel: NSView {
     private func goBack() {
         switch page {
         case .loginHelp: show(.settings)
+        case .connections, .vpn, .firewall, .compareFirewall: show(.tool(.network))
         case .save, .forget: show(.memory)
         case .overview: onClose()
         default: if backToMain { onClose() } else { show(.overview) }
@@ -104,18 +111,18 @@ final class ReviewPanel: NSView {
     }
     private func row(_ title: String, _ sub: String, _ symbol: String, at y: CGFloat,
                      tool: Tool? = nil, action: (() -> Void)? = nil) {
-        let box = TintCard(frame:NSRect(x:16,y:y,width:336,height:57))
+        let box = TintCard(frame:NSRect(x:16,y:y,width:336,height:tool == nil ? 57 : 47))
         box.fill = muted
         addSubview(box)
-        let iv = NSImageView(frame:NSRect(x:12,y:14,width:27,height:27))
+        let iv = NSImageView(frame:NSRect(x:12,y:tool == nil ? 14 : 10,width:27,height:27))
         iv.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:17,weight:.medium))
         iv.contentTintColor = accent
         box.addSubview(iv)
         let w: CGFloat = tool == nil ? 261 : 226
-        caption(box,title,48,8,w,13.4,.semibold)
-        caption(box,sub,48,30,w,11.3,.regular,muted)
+        caption(box,title,48,tool == nil ? 8 : 4,w,13.4,.semibold)
+        caption(box,sub,48,tool == nil ? 30 : 24,w,11.3,.regular,muted)
         if let tool {
-            let b = NSSwitch(frame:NSRect(x:302,y:y+15,width:42,height:27))
+            let b = NSSwitch(frame:NSRect(x:302,y:y+10,width:42,height:27))
             b.target = self
             b.action = #selector(toggle(_:))
             b.identifier = .init(tool.rawValue)
@@ -133,9 +140,17 @@ final class ReviewPanel: NSView {
             wire(b,action)
         }
     }
+    private func currentSetting(_ sender: NSSwitch) -> Bool {
+        page == .settings && sender.superview === self && sender.isEnabled && !sender.isHidden
+    }
     @objc private func toggle(_ sender: NSSwitch) {
-        guard let id = sender.identifier?.rawValue, let tool = Tool(rawValue:id) else { return }
+        guard currentSetting(sender), let id = sender.identifier?.rawValue, let tool = Tool(rawValue:id) else { return }
         if sender.state == .on { choices.hidden.remove(tool) } else { choices.hidden.insert(tool) }
+        onSettings(choices)
+    }
+    @objc private func togglePublishers(_ sender: NSSwitch) {
+        guard currentSetting(sender), sender.identifier?.rawValue == "Startup publishers" else { return }
+        choices.publishers = sender.state == .on
         onSettings(choices)
     }
     private func settings() {
@@ -165,15 +180,25 @@ final class ReviewPanel: NSView {
         }
         removeRequest = remove
         refreshLogin()
-        caption(self,"Optional tools",19,169,152,14,.semibold)
-        button("Reset tool choices",179,162,177) { [weak self] in
+        caption(self,"Startup publishers",20,164,258,13.4,.semibold)
+        caption(self,"Check new or changed entries offline",20,184,275,11.3,.regular,muted)
+        let publishers = NSSwitch(frame:NSRect(x:302,y:169,width:42,height:27))
+        publishers.identifier = .init("Startup publishers")
+        publishers.setAccessibilityLabel("Check startup publishers offline")
+        publishers.toolTip = "Read small startup entries after a change. Check the target signature and installation time on this Mac."
+        publishers.target = self
+        publishers.action = #selector(togglePublishers(_:))
+        publishers.state = choices.publishers ? .on : .off
+        addSubview(publishers)
+        caption(self,"Optional tools",19,211,152,14,.semibold)
+        button("Reset tool choices",179,204,177) { [weak self] in
             guard let self else { return }
-            self.choices = Choices()
+            self.choices.hidden.removeAll()
             self.onSettings(self.choices)
             self.show(.settings)
         }
         for (i,t) in Tool.allCases.enumerated() {
-            row(t.rawValue,t.description,t.symbol,at:200+CGFloat(i)*63,tool:t)
+            row(t.rawValue,t.description,t.symbol,at:241+CGFloat(i)*52,tool:t)
         }
         monitor = caption(self,monitorTitle,19,458,330,12,.medium)
         caption(self,"Quit EMI ends this session only.",19,479,330,11.5,.regular,muted)
@@ -187,8 +212,7 @@ final class ReviewPanel: NSView {
         Click Login Items… and look under Open at Login. If EMI is already there, don’t add another copy. Review any request for approval in macOS.
 
         2   Only if EMI is absent
-        Click + below Open at Login. Select this same EMI.app and click Open. For a copy in your home Applications folder, choose
-        ~/Applications/EMI.app
+        Click + below Open at Login. Select the installed copy you opened. Check its version in Get Info if unsure. Skip backups. Click Open.
 
         3   Check or undo
         Check that EMI appears once. A manual entry may not change the switch here. To remove it, select that entry and click − in macOS.
@@ -267,6 +291,26 @@ final class ReviewPanel: NSView {
         row("Mac memory",report.saved ? "Compare, replace or forget a saved state" : "Remember one state across restarts","clock.arrow.circlepath",at:y) { [weak self] in self?.show(.memory) }
         row("About my activity","What EMI checks, stores and uses","info.circle",at:y+63) { [weak self] in self?.show(.about) }
     }
+    // Choosing Network alone collects nothing. Even the process list needs a separate click.
+    private func networkMenu() {
+        caption(self,"CHECK ONCE",19,68,328,10,.bold,muted)
+        row("Firewall","Check the macOS firewall setting","shield",at:94) { [weak self] in self?.show(.firewall(nil)) }
+        row("VPN & routes","See system profiles, routes and packets","point.3.connected.trianglepath.dotted",at:159) { [weak self] in self?.show(.vpn) }
+        row("Connections","See connected apps and listening ports","network",at:224) { [weak self] in self?.show(.connections) }
+        caption(self,"ON THIS MAC",19,314,328,10,.bold,muted)
+        caption(self,"Firewall and VPN checks send no test traffic.",19,342,330,12.5)
+        caption(self,"They keep no history and never change alerts.",19,363,330,12.5)
+        caption(self,"Connections can show app names and addresses.",19,407,330,12.5)
+        caption(self,"Close the panel to clear the report.",19,428,330,12.5)
+    }
+    private func compareFirewall() {
+        comparisonStarted = Date()
+        document(ReviewResult("What did Settings show?","System Settings → Network → Firewall",
+            "Check just now\nUse the switch position you saw in macOS. Leave the switch as it is.\n\nCompare once\nEMI will take a fresh reading and compare it with your answer. Your answer is never saved. This cannot turn the firewall on or off."),bottom:406)
+        button("I saw On",14,412,166) { [weak self] in self?.show(.firewall(true)) }
+        button("I saw Off",188,412,166) { [weak self] in self?.show(.firewall(false)) }
+        button("Cancel",98,462,172) { [weak self] in self?.show(.tool(.network)) }
+    }
     // Draw headings from report structure, never enable URL, attachment or drag actions.
     private func document(_ report: ReviewResult, bottom: CGFloat) {
         caption(self,report.title,19,59,330,15,.semibold)
@@ -312,13 +356,17 @@ final class ReviewPanel: NSView {
         if page == .overview { overview(value); return }
         document(value,bottom:449)
         switch page {
+        case .firewall:
+            button("Refresh",8,464,88) { [weak self] in self?.show(.firewall(nil)) }
+            button("Compare…",96,464,106) { [weak self] in self?.show(.compareFirewall) }
+            button("System Settings",202,464,158) { [weak self] in self?.onSystemSettings() }
         case .memory:
             button(value.saved ? "Replace…" : "Save state…",14,464,172) { [weak self] in self?.show(.save) }
             button("Forget…",193,464,158) { [weak self] in self?.show(.forget) }
         case .tool(.privacy):
             button("Refresh",12,464,97) { [weak self] in self?.show(.tool(.privacy)) }
             button("Open Privacy & Security",111,464,245) { [weak self] in self?.onPermissions() }
-        case .audit, .tool, .about:
+        case .audit, .tool, .about, .connections, .vpn:
             button("Check again",98,464,172) { [weak self] in
                 guard let self else { return }
                 self.show(self.page == .audit ? .overview : self.page)
@@ -329,7 +377,7 @@ final class ReviewPanel: NSView {
     private func confirm(_ operation: ReviewPage) {
         let saving = operation == .save
         let message = saving ?
-            "Save one reference for automatic comparison next time EMI starts. This replaces any previous reference.\n\nWhat is saved\nEncrypted fingerprints of startup file names, file details and your proxy settings, plus the time. The key stays in your local Keychain. No event history or links.\n\nSave only a state you recognise. You can forget it at any time." :
+            "When you confirm, EMI takes a fresh snapshot and replaces any saved reference.\n\nWhat is saved\nEncrypted fingerprints of startup file names, file details and your proxy settings, plus the time. The key stays in your local Keychain. No event history or links.\n\nSave only a state you recognise. You can forget it at any time." :
             "This removes the saved reference and its local Keychain item. It cannot be undone.\n\nEMI will stop comparing across restarts. Session events stay in memory until you quit. Your Mac settings will not change."
         document(ReviewResult(saving ? "Remember this Mac" : "Remove the saved state", "Your choice  ·  This Mac only",message),bottom:449)
         button("Cancel",13,464,146) { [weak self] in self?.show(.memory) }
@@ -337,6 +385,14 @@ final class ReviewPanel: NSView {
     }
 
     func show(_ destination: ReviewPage) {
+        if destination.networkOnly && !choices.shows(.network) { return }
+        if case .firewall(.some) = destination {
+            guard page == .compareFirewall, let comparisonStarted else { return }
+            guard (0..<60).contains(Date().timeIntervalSince(comparisonStarted)) else {
+                show(.firewall(nil))
+                return
+            }
+        }
         if destination == .loginHelp {
             guard page == .settings, !changingLogin, displayedLogin.canRequest else { return }
             let current = login.read()
@@ -348,6 +404,8 @@ final class ReviewPanel: NSView {
         page = destination
         header(page.title)
         switch page {
+        case .tool(.network): networkMenu()
+        case .compareFirewall: compareFirewall()
         case .settings: settings()
         case .loginHelp: loginHelp()
         case .audit: if let audit { result(audit) }
@@ -365,10 +423,33 @@ final class ReviewPanel: NSView {
         }
         let status = caption(self,changing ? "Updating Mac memory…" : "Checking on this Mac…",20,74,330,14,.medium,muted)
         let token = generation
+        if operation.isSnapshot { expire(operation,stamp:Date(),after:4,timeout:true) }
         request(operation) { [weak self,weak status] value in
             guard let self, self.generation == token else { return }
             status?.removeFromSuperview()
+            if operation.isSnapshot {
+                self.deadline?.cancel()
+                let stamp = value.measured ?? .distantPast
+                let age = Date().timeIntervalSince(stamp)
+                guard (0..<60).contains(age) else {
+                    self.result(.unknown(operation,at:stamp,timeout:false))
+                    return
+                }
+                self.expire(operation,stamp:stamp,after:60-age,timeout:false)
+            }
             self.result(value)
         }
+    }
+    // Single display deadline only. Never repeat a check or change the menu icon.
+    private func expire(_ operation: ReviewPage, stamp: Date, after delay: Double, timeout: Bool) {
+        let token = generation
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.reset()
+            self.header(operation.title)
+            self.result(.unknown(operation,at:stamp,timeout:timeout))
+        }
+        deadline = item
+        DispatchQueue.main.asyncAfter(wallDeadline:.now() + delay,execute:item)
     }
 }

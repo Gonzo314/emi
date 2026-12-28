@@ -36,7 +36,7 @@ for change in ["Added  a.plist","Removed  b.plist","Modified  c.plist","Unavaila
     check(session.log.first?.explanation != nil,"explanation")
 }
 let about = LocalAudit.about(Choices(hidden:[.network]),saved:false,usage:"Example CPU",network:"Example TCP",count:2)
-check(about.contains("Example CPU") && about.contains("Example TCP") && about.contains("Remove EMI") && about.contains("Source.zip"),"transparency")
+check(about.contains("Example CPU") && about.contains("Example TCP") && about.contains("Remove EMI") && about.contains("github.com/Gonzo314/emi"),"transparency")
 
 let controller = EMIView()
 _ = controller.view
@@ -55,7 +55,7 @@ controller.requestCheck = { page, reply in
     case .tool(.resources):
         late = reply
     case .tool(.privacy): reply(ReviewResult("Who can access my data?","Sample","Example only"))
-    case .about: reply(ReviewResult("EMI 2.9.2","Sample",about))
+    case .about: reply(ReviewResult("EMI 2.11","Sample",about))
     default: reply(ReviewResult("Local data","Only here","Example entry\nSample line"))
     }
 }
@@ -78,7 +78,7 @@ sheet.show(.tool(.resources))
 sheet.show(.settings)
 late?(ReviewResult("Stale","Stale","Private"))
 check(field(sheet) == nil && !label(sheet,"Stale"),"stale response discarded")
-let switches = sheet.subviews.compactMap { $0 as? NSSwitch }.filter { $0.identifier?.rawValue != "Open at Login" }
+let switches = sheet.subviews.compactMap { $0 as? NSSwitch }.filter { Tool(rawValue:$0.identifier?.rawValue ?? "") != nil }
 check(switches.count == 4,"four choices")
 for s in switches {
     s.state = .off
@@ -169,9 +169,23 @@ func allFit(_ view: NSView) -> Bool {
 check(label(settings,"Off") && reads == 1 && writes.isEmpty,"read on demand")
 flip(true)
 check(writes == [true] && control().state == .on && reads == 3 && label(settings,"On"),"system confirms")
+let checkPublishers = settings.subviews.compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "Startup publishers" }!
+check(checkPublishers.state == .on && label(settings,"Startup publishers"),"local checks visible")
+checkPublishers.state = .off
+check(checkPublishers.sendAction(checkPublishers.action,to:checkPublishers.target),"disable extra reads")
+check(!preferences.choices.publishers && writes == [true] && reads == 3,"independent of login and tools")
 let staleSwitch = control()
+let staleTool = settings.subviews.compactMap { $0 as? NSSwitch }.first {
+    Tool(rawValue:$0.identifier?.rawValue ?? "") != nil
+}!
 click(settings,"Reset tool choices")
 check(writes == [true] && control().state == .on,"reset never unregisters")
+check(!preferences.choices.publishers,"tool reset preserves publisher choice")
+checkPublishers.state = .on
+_ = checkPublishers.sendAction(checkPublishers.action,to:checkPublishers.target)
+staleTool.state = .off
+_ = staleTool.sendAction(staleTool.action,to:staleTool.target)
+check(!preferences.choices.publishers && preferences.choices.hidden.isEmpty,"discard detached switches")
 staleSwitch.state = .off
 _ = staleSwitch.sendAction(staleSwitch.action,to:staleSwitch.target)
 check(writes == [true],"old controls inert")
@@ -282,7 +296,7 @@ for appearance in [NSAppearance.Name.aqua,.darkAqua] {
                 click(screen,"How to add…")
                 let notes = field(screen)!
                 check(notes.string.contains("don’t add another copy") && notes.string.contains("+ below Open at Login") &&
-                      notes.string.contains("~/Applications/EMI.app") && notes.string.contains("click −"),"manual path and removal")
+                      !notes.string.contains("~/Applications/EMI.app") && notes.string.contains("installed copy you opened") && notes.string.contains("click −"),"manual path and removal")
                 check(!notes.isEditable && !notes.isAutomaticLinkDetectionEnabled && opened == 0 && calls == [true],"help is local")
                 check(buttons(screen).filter { !$0.isHidden && !$0.title.isEmpty }.allSatisfy {
                     $0.intrinsicContentSize.width <= $0.frame.width && screen.bounds.contains($0.frame)
@@ -351,3 +365,48 @@ for state in [Monitoring.State.waiting,.verifying(4),.active,.partial(3),.unavai
 }
 check(label(preferences.view,"Checks delayed"),"stale badge")
 print("Background monitoring:",count - startCount,"synthetic checks passed.")
+
+// No real probes or System Settings. Test generation, expiry and navigation.
+let networkStart = count
+for style in [NSAppearance.Name.aqua,.darkAqua] {
+    let panel = ReviewPanel(frame:NSRect(x:0,y:0,width:368,height:516))
+    panel.appearance = NSAppearance(named:style)
+    var jobs = [ReviewPage]()
+    var answer: ((ReviewResult) -> Void)?
+    var opened = 0
+    panel.request = { page, reply in jobs.append(page); answer = reply }
+    panel.onSystemSettings = { opened += 1 }
+    panel.start(Choices(hidden:[.network]),at:.tool(.network))
+    for dest: ReviewPage in [.firewall(nil),.vpn,.connections,.compareFirewall] { panel.show(dest) }
+    check(jobs.isEmpty && !label(panel,"Firewall"),"no hidden network checks")
+    panel.start(Choices(),at:.tool(.network))
+    check(jobs.isEmpty && label(panel,"Connections") && label(panel,"VPN & routes"),"opening menu is idle")
+    panel.show(.firewall(false))
+    check(jobs.isEmpty,"no implicit answer")
+    panel.show(.firewall(nil))
+    check(jobs == [.firewall(nil)] && opened == 0,"one explicit query")
+    answer?(.snapshot("Example","Waiting",Date()))
+    click(panel,"System Settings")
+    check(opened == 1,"explicit navigation only")
+    click(panel,"Compare…")
+    check(jobs.count == 1 && panel.page == .compareFirewall,"comparison asks, never writes")
+    click(panel,"I saw Off")
+    check(jobs.last == .firewall(false),"separate fresh check")
+    answer?(.snapshot("Application firewall · Off","Result",Date().addingTimeInterval(-61)))
+    check(label(panel,"Firewall · Unknown") && field(panel)?.string.contains("expired") == true,"stale reply")
+    click(panel,"Refresh")
+    check(jobs.last == .firewall(nil),"no answer carried over")
+    let oldReply = answer
+    panel.show(.vpn)
+    oldReply?(.snapshot("Stale","Discard me",Date()))
+    check(jobs.last == .vpn && !label(panel,"Stale"),"stale source ignored")
+    answer?(.snapshot("VPN & network paths","Routes\nSample",Date()))
+    click(panel,"Check again")
+    check(jobs.last == .vpn && jobs.count == 5,"explicit resample")
+    panel.show(.connections)
+    check(jobs.last == .connections,"keep process review separate")
+    panel.clear()
+    answer?(ReviewResult("Old connections","Stale","Discard me"))
+    check(field(panel) == nil,"dismissal clears results")
+}
+print("Network panels:",count - networkStart,"checks passed.")

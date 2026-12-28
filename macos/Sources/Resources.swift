@@ -171,15 +171,21 @@ enum ResourceReview {
         return ram(total: ProcessInfo.processInfo.physicalMemory, freePages: info.free_count, pageSize: UInt64(vm_page_size))
     }
 
-    static func report() -> String {
+    // A closed panel signals the wait immediately. No polling or extra timer.
+    static func samplePair<T>(stop: DispatchSemaphore, read: () -> T) -> (T,T)? {
+        guard stop.wait(timeout:.now()) == .timedOut else { return nil }
+        let first = read()
+        guard stop.wait(timeout:.now() + .seconds(1)) == .timedOut else { return nil }
+        return (first,read())
+    }
+
+    static func report(stop: DispatchSemaphore) -> String? {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }
         let clock = ContinuousClock()
         let start = clock.now
         let before = cpu(host)
-        let first = processes()
-        Thread.sleep(forTimeInterval: 1)
-        let last = processes()
+        guard let (first,last) = samplePair(stop:stop,read:processes) else { return nil }
         let after = cpu(host)
         let elapsed = start.duration(to: clock.now).components
         let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18

@@ -17,6 +17,28 @@ if printf '%s\n' "$plist" | /usr/bin/grep -E 'CFBundle(URLTypes|DocumentTypes)|N
 fi
 for source in Sources/*.swift; do
     [ -r "$source" ] && [ -f "$source" ] && [ ! -L "$source" ] || exit 1
+    # Only this byte-for-byte reviewed adapter can start a read-only query.
+    # It accepts no arguments, reads no rule list and can stop only its own query.
+    case "$source" in
+        Sources/SystemFirewall.swift)
+            hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+            [ "$hash" = "44e8b977836fd0c8f93e0979af69b57b06667f783ec0cbf040f6d614817ffe64" ] || exit 1
+            continue ;;
+        Sources/VPNRoutes.swift)
+            hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+            [ "$hash" = "be77b1a50b4047fc20d323cd2d2d6be73a76a4eff1ed286d20e6bd1827d70bfc" ] || exit 1 ;;
+        Sources/VPNSignals.swift)
+            hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+            [ "$hash" = "8b248ec03336aaf3a2d6b9b9063dbd7be6b87c29a4cd13d306d85f31b6ad9297" ] || exit 1 ;;
+    esac
+    if /usr/bin/grep -Eq 'SCNetworkConnection(Start|Stop|Schedule)|SCDynamicStore(SetValue|SetMultiple|Add|Remove)|SCPreferences(Set|Commit)|OSLogStore|CGWindowList' "$source"; then exit 1; fi
+    if [ "$source" != Sources/Watcher.swift ] && /usr/bin/grep -Eq 'SCDynamicStoreSet' "$source"; then exit 1; fi
+    if /usr/bin/grep -nE 'https?://|URLSession|NSURLConnection|NWConnection|NWListener|WebSocket|WebView|NSAppleScript|NSXPC|NSTask|socketfilterfw|Process[(.]|FileHandle|\.write\(to:|CGEventTap|CGWindowList|AVCapture|AudioDeviceStart|AudioHardwareCreateProcessTap|AudioQueueNewInput|TCC\.db|(^|[^[:alnum:]_])(socket|connect|sendto|listen|execve|posix_spawn|popen|system|dlopen)[[:space:]]*\(' "$source"; then
+        echo "Review new I/O, storage, messaging or command code." >&2
+        exit 1
+    else
+        [ "$?" -eq 1 ] || exit 1
+    fi
     # Only the main application, via the small reviewed ServiceManagement adapter.
     # Review the call sites too. No helper, agent, daemon or startup registration.
     if [ "$source" = Sources/SystemLogin.swift ]; then
@@ -62,7 +84,7 @@ for source in Sources/*.swift; do
                 -e '    private static let store = UserDefaults(suiteName:"local.emi.development")' \
                 -e '        let names = store?.stringArray(forKey:key) ?? []' \
                 -e '            store?.removeObject(forKey:key)' \
-                -e '            store?.set(selection.hidden.map(\.rawValue).sorted(), forKey:key)' || :)
+                -e '            store?.set(names, forKey:key)' || :)
             [ -z "$extra" ] || exit 1 ;;
         *) if /usr/bin/grep -q 'UserDefaults' "$source"; then exit 1; fi ;;
     esac
@@ -75,6 +97,12 @@ for source in Sources/*.swift; do
               -e '        let fd = open(file,O_RDWR | O_CREAT | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC,0o600)' \
               -e '                    _ = app.terminate()' || :)
         fi
+        if [ "$source" = Sources/StartupSigner.swift ]; then
+            extra=$(printf '%s\n' "$extra" | /usr/bin/grep -Fvx -e 'import Security' || :)
+            # Recheck the offline flags, certificate requirements and identity binding before updating this hash.
+            hash=$(/usr/bin/shasum -a 256 "$source" | /usr/bin/cut -d ' ' -f 1)
+            [ "$hash" = "aecaf668b91637ae3e0e31089b7dc29e093ece888d2175442b5a6bc25d21919a" ] || exit 1
+        fi
         [ -z "$extra" ] || exit 1
     fi
     if /usr/bin/grep -Eq 'forceTerminate|(^|[^[:alnum:]_])(kill|killpg|raise|system|execv)[[:space:]]*\(' "$source"; then exit 1; fi
@@ -84,6 +112,7 @@ for source in Sources/*.swift; do
         /usr/bin/grep -Fxq '        let settings = URL(fileURLWithPath:"/System/Applications/System Settings.app")' "$source" || exit 1
         extra=$(/usr/bin/grep -E 'NSWorkspace.*\.open|x-apple\.systempreferences' "$source" | /usr/bin/grep -Fvx \
           -e '              let page = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy") else { return }' \
+          -e '            NSWorkspace.shared.openApplication(at:settings,configuration:.init(),completionHandler:nil)' \
           -e '        NSWorkspace.shared.open([page],withApplicationAt:settings,configuration:.init(),completionHandler:nil)' || :)
         [ -z "$extra" ] || exit 1
     fi
@@ -92,12 +121,6 @@ imports=$(/usr/bin/grep -hE '^[[:space:]]*import ' Sources/*.swift)
 if printf '%s\n' "$imports" | /usr/bin/grep -vEx 'import (AppKit|CryptoKit|Foundation|Darwin|SystemConfiguration|Security|CoreAudio|ServiceManagement)'; then
     echo "Review new dependencies." >&2
     exit 1
-fi
-if /usr/bin/grep -nE 'https?://|URLSession|NSURLConnection|NWConnection|NWListener|WebSocket|WebView|NSAppleScript|NSXPC|Process[(.]|FileHandle|\.write\(to:|CGEventTap|CGWindowList|AVCapture|AudioDeviceStart|AudioHardwareCreateProcessTap|AudioQueueNewInput|TCC\.db|(^|[^[:alnum:]_])(socket|connect|sendto|listen|execve|posix_spawn|popen|system|dlopen)[[:space:]]*\(' Sources/*.swift; then
-    echo "Review new I/O, storage, messaging or command code." >&2
-    exit 1
-else
-    [ "$?" -eq 1 ] || exit 1
 fi
 if [ "$#" -eq 1 ]; then
     app="$1"

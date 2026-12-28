@@ -274,4 +274,15 @@ do {
     r.take(changedProxy,15)
     check(r.session.log.first?.explanation?.contains("earlier") == false,"bounded proxy memory")
 }
+do {
+    for (sample,threshold) in [(unavailable,10.0),(fixture(),5.0)] {
+        var clock = Session()
+        clock.accept(sample,[],epoch,uptime:0)
+        clock.accept(sample,[],epoch.addingTimeInterval(3600),uptime:0.35)
+        clock.accept(sample,[],epoch.addingTimeInterval(3601),uptime:0.7)
+        check(clock.signal != .critical,"clock jumps cannot confirm a warning")
+        clock.accept(sample,[],epoch.addingTimeInterval(-3600),uptime:threshold)
+        check(clock.signal == .critical,"confirmation uses actual elapsed time")
+    }
+}
 print("Session checks passed:", checks)

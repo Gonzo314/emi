@@ -208,3 +208,45 @@ func checkJournalCopy() {
     print("Copy log:",checks,"checks passed with an isolated AppKit item.")
 }
 checkJournalCopy()
+
+// Local grouping must survive the panel formatter and the clipboard adapter.
+func checkStartupPanel() {
+    let v = EMIView()
+    _ = v.view
+    var state = Session()
+    var jobs = [StartupJob]()
+    let entry = Entry(identity:1,size:100,mode:0o100644,changeSec:1,changeNS:0)
+    let first = Snapshot(tables:[[:],[:],[:]],proxy:fixture.proxy)
+    var t = Tracker()
+    state.accept(first,t.take(first),now)
+    let second = Snapshot(tables:[["user.plist":entry],[:],["service.plist":entry]],proxy:fixture.proxy)
+    state.accept(second,t.take(second),now) { jobs.append($0); return true }
+    v.resize = { v.view.setFrameSize(v.desiredSize); v.display(second,now,state,now) }
+    v.setExpanded(true)
+    let journal = v.view.subviews.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView
+    let selected = (journal.string as NSString).range(of:"service.plist")
+    precondition(selected.location != NSNotFound)
+    journal.setSelectedRange(selected)
+    for job in jobs {
+        state.finish(job,.signed(StartupFacts(team:"EXAMPLE123",identifier:"org.example.Sync",
+                product:"Sync",publisher:"Example Labs",location:job.candidate.area==0 ? "Your Library" : "System Library",timing:.file)))
+        v.resize()
+    }
+    precondition((journal.string as NSString).substring(with:journal.selectedRange()) == "service.plist")
+    let layout = journal.layoutManager!, container = journal.textContainer!
+    layout.ensureLayout(for:container)
+    let height = layout.usedRect(for:container).height + 2 * journal.textContainerInset.height
+    print("Combined summary height:",height,"available",journal.enclosingScrollView!.contentSize.height)
+    precondition(height <= journal.enclosingScrollView!.contentSize.height)
+    let copy = v.view.subviews.compactMap { $0 as? NSButton }.first { $0.title == "Copy log" }!
+    var output = ""
+    v.writeLog = { output = $0; return true }
+    precondition(copy.sendAction(copy.action,to:copy.target))
+    precondition(output.contains("1 alert to review") && output.contains("LATEST EVENTS · 2"))
+    precondition(output.contains("2 startup entries added") && output.contains("signed by Example Labs"))
+    precondition(output.contains("user.plist") && output.contains("service.plist"))
+    precondition(!output.contains("EXAMPLE123") && !output.contains("org.example.Sync"))
+    precondition(state.signal == .attention && state.unread == 1)
+    print("Publisher summary, selection and grouped Copy log passed.")
+}
+checkStartupPanel()

@@ -5,15 +5,17 @@ enum ToolPreferences {
     // Keep tool choices in the original 2.6 domain across versioned builds.
     private static let store = UserDefaults(suiteName:"local.emi.development")
     private static let key = "EMIHiddenTools"
+    private static let noPublishers = "Startup publishers"
     static func read() -> Choices {
         let names = store?.stringArray(forKey:key) ?? []
-        return Choices(hidden:Set(names.compactMap(Tool.init(rawValue:))))
+        return Choices(hidden:Set(names.compactMap(Tool.init(rawValue:))),publishers:!names.contains(noPublishers))
     }
     static func save(_ selection: Choices) {
-        if selection.hidden.isEmpty {
+        let names = selection.hidden.map(\.rawValue).sorted() + (selection.publishers ? [] : [noPublishers])
+        if names.isEmpty {
             store?.removeObject(forKey:key)
         } else {
-            store?.set(selection.hidden.map(\.rawValue).sorted(), forKey:key)
+            store?.set(names, forKey:key)
         }
     }
 }
@@ -22,18 +24,29 @@ final class LocalChecks {
     private let worker = DispatchQueue(label:"emi.manual",qos:.utility)
     private let memory = MacMemory()
     private var current: DispatchWorkItem?
+    private var resourceStop: DispatchSemaphore?
+    private var pathRequest: PathRequest?
     private(set) var choices = ToolPreferences.read()
 
     func update(_ selection: Choices) {
         choices = selection
         ToolPreferences.save(selection)
         if !selection.shows(.network) {
+            pathRequest?.cancel()
+            pathRequest = nil
             // Invalidate any in-flight result, then clear again after older jobs drain.
             NetworkReview.clearHistory()
             worker.async { NetworkReview.clearHistory() }
         }
     }
-    func cancel() { current?.cancel(); current = nil }
+    func cancel() {
+        pathRequest?.cancel()
+        pathRequest = nil
+        resourceStop?.signal()
+        resourceStop = nil
+        current?.cancel()
+        current = nil
+    }
 
     func compareAtStart(_ initial: Snapshot, _ completion: @escaping (Bool, Bool) -> Void) {
         worker.async { [memory] in
@@ -45,6 +58,15 @@ final class LocalChecks {
     func request(_ page: ReviewPage, session: Session, completion: @escaping (ReviewResult) -> Void) {
         cancel()
         if case .tool(let tool) = page, !choices.shows(tool) { return }
+        if page.networkOnly && !choices.shows(.network) { return }
+        if page.isSnapshot {
+            let request = PathRequest()
+            pathRequest = request
+            request.run(page,completion:completion)
+            return
+        }
+        let stop = page == .tool(.resources) ? DispatchSemaphore(value:0) : nil
+        resourceStop = stop
         let job = DispatchWorkItem { [memory,choices] in
             let report: ReviewResult
             let oneShot = "One local check  ·  Cleared when closed"
@@ -64,15 +86,16 @@ final class LocalChecks {
                 let note = page == .save ? memory.save(sample()) : memory.forget()
                 report = ReviewResult("Mac memory", "Local reference  ·  This Mac only",note,saved:memory.exists)
             case .tool(.resources):
-                report = ReviewResult("What is using my Mac?",oneShot,ResourceReview.report())
-            case .tool(.network):
+                guard let stop, let result = ResourceReview.report(stop:stop) else { return }
+                report = ReviewResult("What is using my Mac?",oneShot,result)
+            case .connections:
                 report = ReviewResult("Which processes are connected?","Local sample  ·  Names compared until quit",NetworkReview.report())
             case .tool(.privacy):
                 report = ReviewResult("Who can access my data?",oneShot,PrivacyReview.report())
             case .about:
                 let body = LocalAudit.about(choices,saved:memory.exists,usage:ResourceReview.ownReport(),
                                            network:NetworkReview.ownReport(),count:session.log.count)
-                report = ReviewResult("EMI 2.9.2  ·  Local build","Free forever  ·  No account or ads",body)
+                report = ReviewResult("EMI 2.11  ·  Local build","Free forever  ·  No account or ads",body)
             default: return
             }
             DispatchQueue.main.async { completion(report) }

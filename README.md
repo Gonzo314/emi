@@ -2,22 +2,23 @@
 
 **EMI explains changes to your Mac in plain language.** It watches three startup folders and your global proxy settings. Click `emi` in the menu bar to see what changed, when it happened and what to check next.
 
-**2.9.2 · Source and tests · Apple Silicon · macOS 14 or later**
+**2.11 · Build 16 · Source and tests · Apple Silicon · macOS 14 or later**
 
-[Download 2.9.2 source ZIP](https://github.com/Gonzo314/emi/archive/cdf7737c2ba2d4fbe5cb7269bccc80e6e6069da5.zip) · [Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh)
+[Mac guide and limits](macos/README.md) · [Swift source](macos/Sources) · [Build script](macos/build.sh) · [Build 16 checks](docs/EMI-2.11-Checks.md)
 
-**Руководство на русском языке** · [Скачать PDF](https://github.com/Gonzo314/emi/raw/refs/heads/main/docs/EMI-2.9.2-Guide.pdf) · [Читать на GitHub](docs/EMI-2.9.2-Guide.md)
+## What changed in 2.11
 
-## What changed in 2.9.2
+- **Startup publishers.** After a new or changed startup entry, EMI can check a directly referenced executable offline. Two new entries can share a warning if their signed identities match within five minutes. Each original entry stays in the session log. A signature cannot establish who changed a file or whether it is safe.
+- **Check My Mac → Network → Firewall.** EMI separates the setting from access to the data. A lone Off reading remains Unknown. Compare a fresh reading with the setting you saw in macOS. No rules or filtering events are collected.
+- **VPN & routes.** Check visible system profiles, IPv4 and IPv6 routes, and short-term changes in matching tunnel counters separately. Third-party tunnels can exist without a connected system profile. Traffic through a tunnel cannot rule out leaks.
+- **Connections** is still a separate manual TCP check. Opening Network alone starts none of these checks.
 
-Right-click **emi** and choose **Settings** directly below **About my activity**. The same command is available in the **…** menu. Its keyboard shortcut is **Command + comma**.
-
-This version includes the 2.9.1 fix for **Item not found**. Check **Login Items… → Open at Login** first. If EMI is absent, use the switch in EMI Settings to request registration once. EMI checks the result with macOS. If the item is still missing, **How to add…** explains how to add the installed copy manually. Avoid duplicates and resolve any pending approval first. [Troubleshooting and removal](macos/README.md#if-you-see-item-not-found).
+Build 16 improves cancellation and timing, excludes a fully superseded default from tunnel counts and makes the manual login instructions work with renamed copies. [Technical changes and limits](macos/README.md#changes-in-build-16).
 
 ## Updating and starting at login
 
 1. Save any events you want to keep with **Copy log**. Turning off **Open at Login** in the old copy before you replace it prevents a stale entry. Remove a manually added item in macOS. **Quit EMI** ends the session and clears its log.
-2. Keep the new app in a stable location and open it manually. Right-click **emi** and check for **2.9.2**. Each local build has its own identifier.
+2. Keep the new app in a stable location and open it manually. Right-click **emi** and check for **2.11**. Confirm build 16 in **Get Info**. Each local build has its own identifier.
 3. For a quiet start, choose **Settings → Open at Login** in the new copy. **On** means macOS allows the request. For **Off · Needs approval**, use **Login Items…** or cancel with **Remove request**. EMI never registers itself on startup.
 4. After the next sign-in, look for one icon. Open the panel and check **Monitoring · 4/4** and an advancing **Checked** time over about ten seconds. EMI also reports partial coverage, missing sources and delayed checks. [How to verify monitoring](macos/README.md#what-confirms-monitoring).
 
@@ -38,7 +39,7 @@ cd macos
 /bin/sh build.sh
 ```
 
-The script generates the icon, runs local tests and prints the path to the resulting ad hoc signed app. It does not open or install it. The source archive contains no installer or prebuilt app.
+For additional tests, run `/bin/sh stress.sh` and `/bin/sh stress.sh --asan`. The build script generates the icon, runs local tests and prints the path to the resulting ad hoc signed app. It does not open or install it. The source archive contains no installer or prebuilt app.
 
 ## Limits
 

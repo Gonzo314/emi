@@ -59,3 +59,16 @@ let me = R.ownText(usage, info)
 test(me.contains("1.75 s") && me.contains("2.0 MiB now") && me.contains("3.0 MiB peak") && me.contains("0.25 mJ"), "self only")
 test(!R.ownText(nil, rusage_info_v6()).contains("0.00 mJ"), "unknown self energy")
 print("resource checks", checks)
+
+do {
+    let stop = DispatchSemaphore(value:0)
+    var reads = 0
+    stop.signal()
+    let closed = ResourceReview.samplePair(stop:stop) { reads += 1; return reads }
+    precondition(closed == nil && reads == 0)
+    let interrupted = ResourceReview.samplePair(stop:stop) { reads += 1; stop.signal(); return reads }
+    precondition(interrupted == nil && reads == 1)
+    let success = ResourceReview.samplePair(stop:stop) { reads += 1; return reads }
+    precondition(success?.0 == 2 && success?.1 == 3)
+    print("Resource cancellation: 3 checks passed.")
+}

@@ -24,7 +24,7 @@ let areas = [
     Location(label: "System daemons", path: "/Library/LaunchDaemons")
 ]
 
-// Metadata only. Never open a plist or follow a link at the directory or entry.
+// The periodic scan stays metadata-only. Never follow a link at the directory or entry.
 func listEntries(_ folder: String) -> Listing? {
 
     let fd = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
@@ -111,6 +111,17 @@ func displayName(_ name: String) -> String {
     }.joined()
     return safe.count > 84 ? String(safe.prefix(38)) + "…" + String(safe.suffix(38)) : safe
 }
+// A transient hand-off, not part of the journal or saved reference.
+struct StartupCandidate: Equatable {
+    let area: Int
+    let name: String
+    let entry: Entry
+    let added: Bool
+    var inspectable: Bool {
+        entry.mode & 0o170000 == 0o100000 && entry.mode & 0o022 == 0 &&
+            (1...65_536).contains(entry.size) && !name.contains("/") && name.lowercased().hasSuffix(".plist")
+    }
+}
 struct Change {
     let label: String
     let details: String
@@ -121,6 +132,7 @@ struct Change {
     }
     var hint: Hint?
     var familiarProxy = false
+    var startup: StartupCandidate?
 }
 struct Tracker {
     private static let googleWakeFile = "com.google.GoogleUpdater.wake.plist"
@@ -146,16 +158,19 @@ struct Tracker {
                 var ordinary = 0
                 var explained: Change?
                 for key in keys {
+                    let candidate = now[key].map {
+                        StartupCandidate(area:i, name:key, entry:$0, added:prior[key] == nil)
+                    }
                     if i == 0, key.utf8.elementsEqual(Self.googleWakeFile.utf8),
                        let old = prior[key], let new = now[key],
                        old.mode & 0o170000 == 0o100000, new.mode & 0o170000 == 0o100000 {
-                        explained = Change(label: category, details: "Modified  " + displayName(key), hint: .googleUpdater)
+                        explained = Change(label: category, details: "Modified  " + displayName(key), hint: .googleUpdater, startup:candidate)
                         continue
                     }
                     ordinary += 1
                     guard ordinary <= 12 else { continue }
                     let action = prior[key] == nil ? "Added" : now[key] == nil ? "Removed" : "Modified"
-                    result.append(Change(label: category, details: action + "  " + displayName(key)))
+                    result.append(Change(label: category, details: action + "  " + displayName(key), startup:candidate))
                 }
                 if ordinary > 12 {
                     result.append(Change(label: category, details: "Plus \(ordinary - 12) more changes", count: ordinary - 12))

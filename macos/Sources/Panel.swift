@@ -90,6 +90,7 @@ final class EMIView: NSViewController {
     var cancelCheck: ()->Void = {}
     var saveChoices: (Choices)->Void = {_ in}
     var openPermissions: ()->Void = {}
+    var openSystemSettings: ()->Void = {}
     var login = LoginControl()
     private var monitorTitle = Monitoring.State.waiting.title {
         didSet { reviewSheet?.monitorTitle = monitorTitle }
@@ -129,6 +130,7 @@ final class EMIView: NSViewController {
         sheet.onClose = { [weak self] in self?.dismissCheck() }
         sheet.onSettings = { [weak self] value in self?.choices = value; self?.saveChoices(value) }
         sheet.onPermissions = openPermissions
+        sheet.onSystemSettings = openSystemSettings
         sheet.login = login
         sheet.monitorTitle = monitorTitle
         sheet.request = requestCheck
@@ -178,6 +180,7 @@ final class EMIView: NSViewController {
     private(set) var expanded = false
     private var bottom: [NSView] = []
     private var detailLines = [Session.DetailLine]()
+    private var displayedEvent: Int?
     var review: () -> Void = {}
     var resize: () -> Void = {}
     var close: () -> Void = {}
@@ -312,6 +315,7 @@ final class EMIView: NSViewController {
             resetCopyFeedback()
             copyLogButton.isHidden = true
             eventText.string = ""
+            displayedEvent = nil
             detailLines.removeAll()
         }
         events.isHidden = !expanded
@@ -393,9 +397,24 @@ final class EMIView: NSViewController {
         let entries = session.details(expanded: expanded)
         if detailLines != entries {
             resetCopyFeedback()
+            let sameEvent = expanded && displayedEvent != nil && displayedEvent == session.log.first?.id
+            let origin = events.contentView.bounds.origin
+            let selected = eventText.selectedRange()
+            let fragment = sameEvent && selected.length > 0 ? (eventText.string as NSString).substring(with:selected) : nil
+            displayedEvent = expanded ? session.log.first?.id : nil
             detailLines = entries
             eventText.textStorage?.setAttributedString(formattedDetails(entries))
-            eventText.scrollToBeginningOfDocument(nil)
+            if sameEvent {
+                if let fragment {
+                    let string = eventText.string as NSString
+                    let match = string.range(of:fragment,options:.literal)
+                    if match.location != NSNotFound && match == string.range(of:fragment,options:[.literal,.backwards]) {
+                        eventText.setSelectedRange(match)
+                    } else { eventText.setSelectedRange(NSRange(location:0,length:0)) }
+                }
+                events.contentView.scroll(to:origin)
+                events.reflectScrolledClipView(events.contentView)
+            } else { eventText.scrollToBeginningOfDocument(nil) }
         }
         acknowledge.isHidden = !expanded || session.unread == 0
         copyLogButton.isHidden = !expanded || session.log.isEmpty
